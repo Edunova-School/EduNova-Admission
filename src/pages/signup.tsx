@@ -225,7 +225,7 @@ export default function AdmissionPortal() {
               </>
             );
 
-            return type.active ? (
+            return type.active && type.path ? (
               <Link
                 key={type.title}
                 to={type.path}

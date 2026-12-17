@@ -6,7 +6,7 @@
         CheckCircle2, FileText, Eye, EyeOff, Sparkles, LogOut, KeyRound,
         UserPlus, LogIn, UserCheck, UserPlus2, ClipboardCheck, FileCheck2, AlertTriangle, ArrowRight, UserRound, Bell, Clock3, CircleCheck, LockKeyhole,
     } from "lucide-react"
-    import logo from "../../assets/edunova-logo.webp"
+    import logo from "../../assets/EDUNOVA VERTICAL.webp";
     import { useApplication } from "./ApplicationContext"
     import { trackConfigs } from "./trackconfig"
     import type { Track } from "./trackconfig"
@@ -165,38 +165,39 @@
         const config = trackConfigs[track]
         const [notifications, setNotifications] = useState<Notification[]>([])
         const [unreadCount, setUnreadCount] = useState(0)
+        const [isLoggingIn, setIsLoggingIn] = useState(false);
+        const [isLoadingDashboard, setIsLoadingDashboard] = useState(false);
         const [isLoadingNotifications, setIsLoadingNotifications] = useState(false)
         const [notificationError, setNotificationError] = useState("")
         const [activeNotification, setActiveNotification] = useState<string | null>(null)
 
         const navigate = useNavigate()
+                
         const loadNotifications = async () => {
-    try {
-        setIsLoadingNotifications(true)
-        setNotificationError("")
+        setIsLoadingNotifications(true);
+        setNotificationError("");
 
-        const [allResponse, unreadResponse] = await Promise.all([
+        try {
+            const [notificationsResponse, unreadResponse] = await Promise.all([
             getNotifications(),
             getUnreadNotifications(),
-        ])
+            ]);
 
-        const allNotifications: Notification[] =
-            allResponse?.data ?? []
+            setNotifications(notificationsResponse?.data ?? []);
+            setUnreadCount(unreadResponse?.data?.unread_count ?? 0);
+        } catch (error) {
+            console.error("Failed to load notifications:", error);
 
-        const unreadNotifications: Notification[] =
-            unreadResponse?.data ?? []
+            setNotificationError(
+            error instanceof Error
+                ? error.message
+                : "Unable to load notifications. Please try again."
+            );
+        } finally {
+            setIsLoadingNotifications(false);
+        }
+        };
 
-        setNotifications(allNotifications)
-        setUnreadCount(unreadNotifications.length)
-    } catch (error) {
-        console.error("Failed to load notifications:", error)
-        setNotificationError(
-            "Unable to load notifications right now."
-        )
-    } finally {
-        setIsLoadingNotifications(false)
-    }
-}
 
     const {
     data,
@@ -210,6 +211,13 @@
     isEducationComplete,
     refreshProfile,
     resetApplication,
+    isProfileLoading,
+    isInvoiceLoading,
+    isApplicationsLoading,
+
+    profileError,
+    invoiceError,
+    applicationsError,
     } = useApplication()
 
         const [step, setStep] = useState<Step>("entry")
@@ -258,21 +266,15 @@ useEffect(() => {
     return
 }
 
-    if (authenticated && getToken()) {
-    const restoreSession = async () => {
-        setIsRestoringSession(true)
-        try {
-            await refreshProfile()
-            setStep("dashboard")
-        } catch (error) {
-            sessionStorage.removeItem("edunova_authenticated")
-            setStep("entry")
-        } finally {
-            setIsRestoringSession(false)
-        }
-    }
-    restoreSession()
-    return
+if (authenticated && getToken()) {
+    setStep("dashboard");
+    setIsRestoringSession(false);
+
+    refreshProfile().catch((error) => {
+        console.error("Failed to restore applicant profile:", error);
+    });
+
+    return;
 }
 
 // Flag without a token = stale session
@@ -315,47 +317,49 @@ setIsRestoringSession(false)
             setStep("created")
         }
 
-        const handleLogin = async () => {
-        if (!loginForm.LogEmail.trim() || !loginForm.password.trim()) {
-            setLoginError("Enter your application number/email and password to continue.")
-            return
-        }
-        setLoginError("")
-        setIsSubmitting(true)
+const handleLogin = async () => {
+    if (!loginForm.LogEmail.trim() || !loginForm.password.trim()) {
+        setLoginError(
+            "Enter your application number/email and password to continue."
+        )
+        return
+    }
+
+    setLoginError("")
+    setIsLoggingIn(true)
+
     try {
         await login(loginForm.LogEmail, loginForm.password)
+
         sessionStorage.setItem("edunova_authenticated", "true")
-    await refreshProfile()
-    setStep("dashboard")
-        } catch (err) {
-            setLoginError(err instanceof Error ? err.message : "Invalid credentials. Please try again.")
-        } finally {
-            setIsSubmitting(false)
-        }
-        }
-//     const loadNotifications = async () => {
-//     try {
-//         setIsLoadingNotifications(true)
 
-//         const [notificationsResponse, unreadResponse] = await Promise.all([
-//             getNotifications(),
-//             getUnreadNotifications(),
-//         ])
+        // Show the dashboard immediately after successful login.
+        setStep("dashboard")
 
-//         // We'll map the actual backend response here
-//         setNotifications(...)
-//         setUnreadCount(...)
-//     } catch (error) {
-//         console.error("Failed to load notifications:", error)
-//     } finally {
-//         setIsLoadingNotifications(false)
-//     }
-// }
-// const handleNotificationLink = (notification: Notification) => {
-//     if (notification.link === "/admission/documents") {
-//         setActiveSection("documents")
-//     }
-// }
+        // Fetch dashboard information in the background.
+        setIsLoadingDashboard(true)
+
+        refreshProfile()
+            .catch((error) => {
+                console.error("Dashboard refresh failed:", error)
+            })
+            .finally(() => {
+                setIsLoadingDashboard(false)
+            })
+
+    } catch (err) {
+        sessionStorage.removeItem("edunova_authenticated")
+
+        setLoginError(
+            err instanceof Error
+                ? err.message
+                : "Invalid credentials. Please try again."
+        )
+    } finally {
+        setIsLoggingIn(false)
+    }
+}
+
 const handleNotificationClick = async (
     notification: Notification
 ) => {
@@ -518,7 +522,7 @@ useEffect(() => {
                         <div className="absolute -top-24 -right-24 w-72 h-72 bg-[#B8901F]/20 rounded-full blur-3xl" />
                         <div className="relative px-4 md:px-8 py-10 max-w-2xl mx-auto text-center flex flex-col items-center">
                             <div className="bg-white rounded-md  mb-5">
-                                <img src={logo} alt="EduNova" className="h-9 m-1  w-auto opacity-90" />
+                                <img src={logo} alt="EduNova" className="h-12 lg:h-20 w-auto object-contain" />
                             </div>
                             <span className="inline-flex items-center gap-1.5 font-mono text-xs tracking-[0.2em] uppercase text-[#B8901F] mb-3">
                                 <Sparkles size={13} /> {config.heroLabel}
@@ -642,8 +646,8 @@ useEffect(() => {
                                     </div>
                                 </div>
                                 {loginError && <p className="text-xs text-red-500">{loginError}</p>}
-                                <button onClick={handleLogin} disabled={isSubmitting} className="flex items-center justify-center gap-2 bg-gradient-to-r from-[#14263F] to-[#1E3A8A] text-white text-sm font-semibold py-3.5 rounded-xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 mt-1">
-                                    <KeyRound size={16} /> {isSubmitting ? "Logging in..." : "Continue Application"}
+                                <button onClick={handleLogin} disabled={isLoggingIn} className="flex items-center justify-center gap-2 bg-gradient-to-r from-[#14263F] to-[#1E3A8A] text-white text-sm font-semibold py-3.5 rounded-xl hover:-translate-y-0.5 hover:shadow-lg transition-all duration-300 mt-1">
+                                    <KeyRound size={16} /> {isLoggingIn ? "Logging in..." : "Continue Application"}
                                 </button>
                             </div>
                         </>
@@ -944,462 +948,462 @@ useEffect(() => {
                         </div>
                     )}
                     {step === "dashboard" && (
-        <div className="w-full mx-auto flex flex-col gap-10 pt-6 pb-14 bg-[#F6F6F2]">
+                            <div className="w-full mx-auto flex flex-col gap-10 pt-6 pb-14 bg-[#F6F6F2]">
 
-            {/* Header */}
-            <div className="flex items-start justify-between gap-6">
-                <div>
-                    <p className="font-mono text-[11px] tracking-[0.14em] text-[#B8901F]">
-                        Applicant Portal
-                    </p>
-                    <h1 className="font-serif font-semibold text-black mt-2 text-[1.9rem] md:text-[2.4rem] leading-[1.05]">
-                        Welcome, {data.applicantName || "Applicant"}
-                    </h1>
-                </div>
-            <button
-    onClick={() => setShowLogoutConfirm(true)}
-    className="group inline-flex items-center justify-center gap-2 text-sm font-medium text-black/60 px-4 py-2 rounded-full border border-black/10 bg-white hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors duration-200 self-start sm:self-auto"
-    >
-    <LogOut
-        size={15}
-        strokeWidth={1.8}
-        className="text-black/40 group-hover:text-red-500 transition-colors"
-    />
-    Log out
-    </button>
-            </div>
-            {showLogoutConfirm && (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-4">
-        <div className="w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl">
-        <div className="w-11 h-11 rounded-full bg-red-50 flex items-center justify-center mb-4">
-            <LogOut
-            size={20}
-            strokeWidth={1.8}
-            className="text-red-500"
-            />
-        </div>
-
-        <h2 className="font-serif text-xl font-semibold text-black">
-            Log out?
-        </h2>
-
-        <p className="text-sm text-black/55 mt-2 leading-relaxed">
-            Are you sure you want to log out of your application account?
-        </p>
-
-        <div className="flex gap-3 mt-6">
-            <button
-            onClick={() => setShowLogoutConfirm(false)}
-            className="flex-1 px-4 py-3 rounded-xl border border-black/10 text-sm font-medium text-black/60 hover:bg-black/5 transition-colors"
-            >
-            Cancel
-            </button>
-
-            <button
-            onClick={async () => {
-                try {
-                await logout()
-                } catch (error) {
-                } finally {
-                sessionStorage.removeItem("edunova_authenticated")
-                resetApplication()
-                setStep("entry")
-                setShowLogoutConfirm(false)
-                }
-            }}
-            className="flex-1 px-4 py-3 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
-            >
-            Log out
-            </button>
-        </div>
-        </div>
-    </div>
-    )}
-
-            {/* Hero status panel */}
-            <div className="rounded-[28px] overflow-hidden relative bg-gradient-to-br from-[#0B1524] via-[#14263F] to-[#1E3A8A]">
-
-                <svg className="absolute -right-10 -top-10 opacity-[0.14]" width="260" height="260" viewBox="0 0 260 260" fill="none">
-                    <circle cx="130" cy="130" r="128" stroke="#B8901F" strokeWidth="1" />
-                    <circle cx="130" cy="130" r="104" stroke="#B8901F" strokeWidth="1" />
-                    <circle cx="130" cy="130" r="80" stroke="#B8901F" strokeWidth="1" />
-                </svg>
-
-                <div className="relative p-7 md:p-10 text-white">
-
-                    <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-8">
-                        <div>
-                            <p className="text-xs mb-2 text-white/50">
-                                {config.label} Application · 2026/2027
-                            </p>
-                            <h2 className="font-serif font-semibold text-[1.4rem] md:text-[1.8rem] leading-[1.15]">
-                                {data.programmeTitle || "Programme not selected"}
-                            </h2>
-                            <p className="text-sm mt-1 text-white/60">
-                                {data.department || "Department"}
-                            </p>
-                        </div>
-
-                        <div className="flex items-baseline gap-2">
-                            <span className="font-serif font-semibold text-white text-[3rem] leading-none">
-                                {progressPercent(config.educationMode)}
-                            </span>
-                            <span className="text-sm text-white/50">% complete</span>
-                        </div>
-                    </div>
-
-                    <div className="w-full h-[3px] rounded-full mt-6 bg-white/15">
-                        <div
-                            className="h-full rounded-full bg-[#B8901F] transition-all duration-500"
-                            style={{ width: `${progressPercent(config.educationMode)}%` }}
+                                {/* Header */}
+                                <div className="flex items-start justify-between gap-6">
+                                    <div>
+                                        <p className="font-mono text-[11px] tracking-[0.14em] text-[#B8901F]">
+                                            Applicant Portal
+                                        </p>
+                                        <h1 className="font-serif font-semibold text-black mt-2 text-[1.9rem] md:text-[2.4rem] leading-[1.05]">
+                                            Welcome, {data.applicantName || "Applicant"}
+                                        </h1>
+                                    </div>
+                                <button
+                        onClick={() => setShowLogoutConfirm(true)}
+                        className="group inline-flex items-center justify-center gap-2 text-sm font-medium text-black/60 px-4 py-2 rounded-full border border-black/10 bg-white hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors duration-200 self-start sm:self-auto"
+                        >
+                        <LogOut
+                            size={15}
+                            strokeWidth={1.8}
+                            className="text-black/40 group-hover:text-red-500 transition-colors"
                         />
-                    </div>
-
-                    <div className="flex items-center justify-between mt-7">
-                        <span className="inline-flex items-center gap-2 text-xs text-white/65">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#B8901F]" />
-                            {data.submitted ? "Submitted — awaiting decision" : "In progress"}
-                        </span>
-
-                        {!data.submitted && (
-                            <button
-                                onClick={() =>
-                                    navigate(`/admission/apply/${track}/${getNextApplicationStep()}`)
-                                }
-                                className="inline-flex items-center gap-2 text-sm font-medium px-5 py-2.5 rounded-full bg-[#B8901F] text-[#0B1524] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/20 transition-all duration-300"
-                            >
-                                Continue application
-                                <ArrowRight size={16} />
-                            </button>
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            {/* Quick nav strip — real tap targets, not bare links */}
-            {/* Application sections */}
-            <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_0.85fr] gap-10">
-
-                {/* Timeline */}
-                <div>
-                    <h3 className="font-serif font-semibold text-lg text-black mb-7">
-                        Your application journey
-                    </h3>
-
-                    {(() => {
-                        const documentsComplete =
-                            !!data.documents.primaryResult &&
-                            !!data.documents.passportPhoto &&
-                            !!data.documents.idDocument;
-
-                        const docLabels: Array<[boolean, string]> = [
-                            [!!data.documents.primaryResult, "Result"],
-                            [!!data.documents.passportPhoto, "Passport photograph"],
-                            [!!data.documents.idDocument, "ID document"],
-                        ];
-                        const docsUploadedCount = docLabels.filter(([done]) => done).length;
-                        const missingDocs = docLabels.filter(([done]) => !done).map(([, label]) => label);
-
-                        const steps = [
-                            { label: "Account created", done: true },
-                            { label: "Personal information", done: isPersonalComplete },
-                            { label: "Academic information", done: isEducationComplete(config.educationMode) },
-                            { label: "Documents", done: documentsComplete, detail: `${docsUploadedCount} of 3 uploaded` },
-                            { label: "Submission", done: data.submitted },
-                        ];
-                        const currentIndex = steps.findIndex((s) => !s.done);
-
-                        return (
-                            <>
-                                {/* desktop horizontal stepper */}
-                                <div className="hidden md:grid grid-cols-5 gap-0">
-                                    {steps.map((s, i) => {
-                                        const isCurrent = i === currentIndex;
-                                        return (
-                                            <div className="flex flex-col" key={s.label}>
-                                                <div className="flex items-center">
-                                                    <div
-                                                        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
-                                                            s.done
-                                                                ? "bg-green-50"
-                                                                : isCurrent
-                                                                ? "border-2 border-[#B8901F]"
-                                                                : "border border-black/10"
-                                                        }`}
-                                                    >
-                                                        {s.done ? (
-                                                            <CircleCheck size={16} className="text-green-600" />
-                                                        ) : isCurrent ? (
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-[#B8901F]" />
-                                                        ) : (
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-black/25" />
-                                                        )}
-                                                    </div>
-                                                    {i < steps.length - 1 && (
-                                                        <div className={`h-px flex-1 ${s.done ? "bg-green-500/50" : "bg-black/10"}`} />
-                                                    )}
-                                                </div>
-                                                <p className={`text-sm font-medium mt-3 ${!s.done && !isCurrent ? "text-black/35" : "text-black"}`}>
-                                                    {s.label}
-                                                </p>
-                                                <p className={`text-xs mt-1 ${isCurrent ? "text-[#B8901F]" : "text-black/35"}`}>
-                                                    {s.detail ?? (s.done ? "Complete" : "Not yet")}
-                                                </p>
-                                            </div>
-                                        );
-                                    })}
+                        Log out
+                        </button>
                                 </div>
+                                {showLogoutConfirm && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-4">
+                            <div className="w-full max-w-sm bg-white rounded-2xl p-6 shadow-2xl">
+                            <div className="w-11 h-11 rounded-full bg-red-50 flex items-center justify-center mb-4">
+                                <LogOut
+                                size={20}
+                                strokeWidth={1.8}
+                                className="text-red-500"
+                                />
+                            </div>
 
-                                {/* mobile vertical stepper */}
-                                <div className="md:hidden flex flex-col">
-                                    {steps.map((s, i) => {
-                                        const isCurrent = i === currentIndex;
-                                        return (
-                                            <div className="flex gap-4" key={s.label}>
-                                                <div className="flex flex-col items-center">
-                                                    <div
-                                                        className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
-                                                            s.done
-                                                                ? "bg-green-50"
-                                                                : isCurrent
-                                                                ? "border-2 border-[#B8901F]"
-                                                                : "border border-black/10"
-                                                        }`}
-                                                    >
-                                                        {s.done ? (
-                                                            <CircleCheck size={16} className="text-green-600" />
-                                                        ) : isCurrent ? (
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-[#B8901F]" />
-                                                        ) : (
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-black/25" />
-                                                        )}
-                                                    </div>
-                                                    {i < steps.length - 1 && (
-                                                        <div className={`w-px flex-1 my-1 ${s.done ? "bg-green-500/50" : "bg-black/10"}`} />
-                                                    )}
-                                                </div>
-                                                <div className={i < steps.length - 1 ? "pb-6" : ""}>
-                                                    <p className={`text-sm font-medium ${!s.done && !isCurrent ? "text-black/35" : "text-black"}`}>
-                                                        {s.label}
-                                                    </p>
-                                                    <p className={`text-xs mt-0.5 ${isCurrent ? "text-[#B8901F]" : "text-black/35"}`}>
-                                                        {s.detail ?? (s.done ? "Complete" : "Not yet")}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
+                            <h2 className="font-serif text-xl font-semibold text-black">
+                                Log out?
+                            </h2>
 
-                                {/* missing documents note */}
-                                {!documentsComplete && missingDocs.length > 0 && (
-                                    <div className="mt-8 pt-6 border-t border-black/5 flex items-start gap-3">
-                                        <AlertTriangle size={17} className="text-[#B8901F] mt-0.5 shrink-0" strokeWidth={1.6} />
-                                        <p className="text-sm text-black/60">
-                                            Still needed: {missingDocs.join(", ")}. Add {missingDocs.length > 1 ? "these" : "it"} to move on to submission.
-                                        </p>
-                                    </div>
-                                )}
-                            </>
-                        );
-                    })()}
-                </div>
+                            <p className="text-sm text-black/55 mt-2 leading-relaxed">
+                                Are you sure you want to log out of your application account?
+                            </p>
 
-                {/* Right column */}
-                <div className="flex flex-col gap-8">
+                            <div className="flex gap-3 mt-6">
+                                <button
+                                onClick={() => setShowLogoutConfirm(false)}
+                                className="flex-1 px-4 py-3 rounded-xl border border-black/10 text-sm font-medium text-black/60 hover:bg-black/5 transition-colors"
+                                >
+                                Cancel
+                                </button>
 
-                    {/* Admission status + programme facts */}
-                    <div className="rounded-2xl p-6 bg-white border border-black/5">
-                        <div className="flex items-center justify-between">
-                            <h3 className="font-serif font-semibold text-base text-black">
-                                {data.submitted ? "Under review" : "Application in progress"}
-                            </h3>
-                            <Clock3 size={19} strokeWidth={1.6} className="text-[#B8901F]" />
+                                <button
+                                onClick={async () => {
+                                    try {
+                                    await logout()
+                                    } catch (error) {
+                                    } finally {
+                                    sessionStorage.removeItem("edunova_authenticated")
+                                    resetApplication()
+                                    setStep("entry")
+                                    setShowLogoutConfirm(false)
+                                    }
+                                }}
+                                className="flex-1 px-4 py-3 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
+                                >
+                                Log out
+                                </button>
+                            </div>
+                            </div>
                         </div>
-                        <p className="text-sm mt-2 text-black/50 leading-relaxed">
-                            {data.submitted
-                                ? "Your application has been received and is awaiting an admission decision."
-                                : "Complete and submit your application to begin the admission review process."}
-                        </p>
+                        )}
 
-                        <dl className="mt-6 flex flex-col">
-                            <div className="flex items-center justify-between py-2.5 border-t border-black/5">
-                                <dt className="text-xs text-black/35">Faculty</dt>
-                                <dd className="text-sm text-black text-right">{data.faculty || "—"}</dd>
-                            </div>
-                            <div className="flex items-center justify-between py-2.5 border-t border-black/5">
-                                <dt className="text-xs text-black/35">Department</dt>
-                                <dd className="text-sm text-black text-right">{data.department || "—"}</dd>
-                            </div>
-                            <div className="flex items-center justify-between py-2.5 border-t border-black/5">
-                                <dt className="text-xs text-black/35">Programme</dt>
-                                <dd className="text-sm text-black text-right">{data.programmeTitle || "—"}</dd>
-                            </div>
-                        </dl>
-                    </div>
+                        {/* Hero status panel */}
+                        <div className="rounded-[28px] overflow-hidden relative bg-gradient-to-br from-[#0B1524] via-[#14263F] to-[#1E3A8A]">
 
-                    {/* Notifications */}
-<div className="rounded-2xl bg-white border border-black/5 overflow-hidden">
+                            <svg className="absolute -right-10 -top-10 opacity-[0.14]" width="260" height="260" viewBox="0 0 260 260" fill="none">
+                                <circle cx="130" cy="130" r="128" stroke="#B8901F" strokeWidth="1" />
+                                <circle cx="130" cy="130" r="104" stroke="#B8901F" strokeWidth="1" />
+                                <circle cx="130" cy="130" r="80" stroke="#B8901F" strokeWidth="1" />
+                            </svg>
 
-    {/* Header */}
-    <div className="flex items-center justify-between px-6 py-5 border-b border-black/5">
-        <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#1E3A8A]/8 flex items-center justify-center">
-                <Bell
-                    size={17}
-                    strokeWidth={1.7}
-                    className="text-[#1E3A8A]"
-                />
-            </div>
+                            <div className="relative p-7 md:p-10 text-white">
 
-            <div>
-                <h3 className="font-serif font-semibold text-base text-black">
-                    Notifications
-                </h3>
-
-                {unreadCount > 0 && (
-                    <p className="text-xs text-black/40 mt-0.5">
-                        {unreadCount} unread
-                    </p>
-                )}
-            </div>
-        </div>
-
-        {unreadCount > 0 && (
-            <span className="min-w-6 h-6 px-2 rounded-full bg-red-50 text-red-600 text-[11px] font-semibold flex items-center justify-center">
-                {unreadCount}
-            </span>
-        )}
-    </div>
-
-    {/* Loading */}
-    {isLoadingNotifications && (
-        <div className="px-6 py-8 text-center">
-            <div className="w-5 h-5 mx-auto border-2 border-black/10 border-t-[#1E3A8A] rounded-full animate-spin" />
-
-            <p className="text-xs text-black/40 mt-3">
-                Loading notifications...
-            </p>
-        </div>
-    )}
-
-    {/* Error */}
-    {!isLoadingNotifications && notificationError && (
-        <div className="px-6 py-7 text-center">
-            <p className="text-xs text-red-500">
-                {notificationError}
-            </p>
-
-            <button
-                onClick={loadNotifications}
-                className="text-xs font-medium text-[#1E3A8A] mt-2 hover:text-[#B8901F]"
-            >
-                Try again
-            </button>
-        </div>
-    )}
-
-    {/* Empty */}
-    {!isLoadingNotifications &&
-        !notificationError &&
-        notifications.length === 0 && (
-            <div className="px-6 py-8 text-center">
-                <Bell
-                    size={20}
-                    strokeWidth={1.5}
-                    className="mx-auto text-black/20"
-                />
-
-                <p className="text-sm text-black/50 mt-3">
-                    No notifications yet
-                </p>
-
-                <p className="text-xs text-black/30 mt-1">
-                    Updates about your application will appear here.
-                </p>
-            </div>
-        )}
-
-    {/* Notification list */}
-    {!isLoadingNotifications &&
-        !notificationError &&
-        notifications.length > 0 && (
-            <div className="divide-y divide-black/5">
-                {notifications.map((notification) => {
-                    const isUnread = !notification.read_at
-                    const isActive =
-                        activeNotification === notification.id
-
-                    return (
-                        <div key={notification.id}>
-                            <button
-                                onClick={() =>
-                                    handleNotificationClick(notification)
-                                }
-                                className={`w-full text-left px-6 py-4 transition-colors ${
-                                    isUnread
-                                        ? "bg-[#FBF7EC]/60 hover:bg-[#FBF7EC]"
-                                        : "hover:bg-black/[0.015]"
-                                }`}
-                            >
-                                <div className="flex items-start gap-3">
-
-                                    {/* Unread indicator */}
-                                    <div className="pt-1.5 shrink-0">
-                                        <span
-                                            className={`block w-2 h-2 rounded-full ${
-                                                isUnread
-                                                    ? "bg-[#B8901F]"
-                                                    : "bg-transparent"
-                                            }`}
-                                        />
+                                <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-8">
+                                    <div>
+                                        <p className="text-xs mb-2 text-white/50">
+                                            {config.label} Application · 2026/2027
+                                        </p>
+                                        <h2 className="font-serif font-semibold text-[1.4rem] md:text-[1.8rem] leading-[1.15]">
+                                            {data.programmeTitle || "Programme not selected"}
+                                        </h2>
+                                        <p className="text-sm mt-1 text-white/60">
+                                            {data.department || "Department"}
+                                        </p>
                                     </div>
 
-                                    <div className="min-w-0 flex-1">
+                                    <div className="flex items-baseline gap-2">
+                                        <span className="font-serif font-semibold text-white text-[3rem] leading-none">
+                                            {progressPercent(config.educationMode)}
+                                        </span>
+                                        <span className="text-sm text-white/50">% complete</span>
+                                    </div>
+                                </div>
 
-                                        <div className="flex items-start justify-between gap-3">
-                                            <p
-                                                className={`text-sm leading-snug ${
-                                                    isUnread
-                                                        ? "font-semibold text-black"
-                                                        : "font-medium text-black/75"
-                                                }`}
-                                            >
-                                                {notification.title}
-                                            </p>
+                                <div className="w-full h-[3px] rounded-full mt-6 bg-white/15">
+                                    <div
+                                        className="h-full rounded-full bg-[#B8901F] transition-all duration-500"
+                                        style={{ width: `${progressPercent(config.educationMode)}%` }}
+                                    />
+                                </div>
 
-                                            <span className="text-[10px] text-black/30 whitespace-nowrap">
-                                                {formatNotificationTime(
-                                                    notification.created_at
-                                                )}
-                                            </span>
-                                        </div>
+                                <div className="flex items-center justify-between mt-7">
+                                    <span className="inline-flex items-center gap-2 text-xs text-white/65">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[#B8901F]" />
+                                        {data.submitted ? "Submitted — awaiting decision" : "In progress"}
+                                    </span>
 
-                                        <p
-                                            className={`text-xs mt-1 leading-relaxed ${
-                                                isActive
-                                                    ? "text-black/65"
-                                                    : "text-black/45 line-clamp-2"
-                                            }`}
+                                    {!data.submitted && (
+                                        <button
+                                            onClick={() =>
+                                                navigate(`/admission/apply/${track}/${getNextApplicationStep()}`)
+                                            }
+                                            className="inline-flex items-center gap-2 text-sm font-medium px-5 py-2.5 rounded-full bg-[#B8901F] text-[#0B1524] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/20 transition-all duration-300"
                                         >
-                                            {notification.message}
+                                            Continue application
+                                            <ArrowRight size={16} />
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Quick nav strip — real tap targets, not bare links */}
+                        {/* Application sections */}
+                        <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_0.85fr] gap-10">
+
+                            {/* Timeline */}
+                            <div>
+                                <h3 className="font-serif font-semibold text-lg text-black mb-7">
+                                    Your application journey
+                                </h3>
+
+                                {(() => {
+                                    const documentsComplete =
+                                        !!data.documents.primaryResult &&
+                                        !!data.documents.passportPhoto &&
+                                        !!data.documents.idDocument;
+
+                                    const docLabels: Array<[boolean, string]> = [
+                                        [!!data.documents.primaryResult, "Result"],
+                                        [!!data.documents.passportPhoto, "Passport photograph"],
+                                        [!!data.documents.idDocument, "ID document"],
+                                    ];
+                                    const docsUploadedCount = docLabels.filter(([done]) => done).length;
+                                    const missingDocs = docLabels.filter(([done]) => !done).map(([, label]) => label);
+
+                                    const steps = [
+                                        { label: "Account created", done: true },
+                                        { label: "Personal information", done: isPersonalComplete },
+                                        { label: "Academic information", done: isEducationComplete(config.educationMode) },
+                                        { label: "Documents", done: documentsComplete, detail: `${docsUploadedCount} of 3 uploaded` },
+                                        { label: "Submission", done: data.submitted },
+                                    ];
+                                    const currentIndex = steps.findIndex((s) => !s.done);
+
+                                    return (
+                                        <>
+                                            {/* desktop horizontal stepper */}
+                                            <div className="hidden md:grid grid-cols-5 gap-0">
+                                                {steps.map((s, i) => {
+                                                    const isCurrent = i === currentIndex;
+                                                    return (
+                                                        <div className="flex flex-col" key={s.label}>
+                                                            <div className="flex items-center">
+                                                                <div
+                                                                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                                                                        s.done
+                                                                            ? "bg-green-50"
+                                                                            : isCurrent
+                                                                            ? "border-2 border-[#B8901F]"
+                                                                            : "border border-black/10"
+                                                                    }`}
+                                                                >
+                                                                    {s.done ? (
+                                                                        <CircleCheck size={16} className="text-green-600" />
+                                                                    ) : isCurrent ? (
+                                                                        <span className="w-1.5 h-1.5 rounded-full bg-[#B8901F]" />
+                                                                    ) : (
+                                                                        <span className="w-1.5 h-1.5 rounded-full bg-black/25" />
+                                                                    )}
+                                                                </div>
+                                                                {i < steps.length - 1 && (
+                                                                    <div className={`h-px flex-1 ${s.done ? "bg-green-500/50" : "bg-black/10"}`} />
+                                                                )}
+                                                            </div>
+                                                            <p className={`text-sm font-medium mt-3 ${!s.done && !isCurrent ? "text-black/35" : "text-black"}`}>
+                                                                {s.label}
+                                                            </p>
+                                                            <p className={`text-xs mt-1 ${isCurrent ? "text-[#B8901F]" : "text-black/35"}`}>
+                                                                {s.detail ?? (s.done ? "Complete" : "Not yet")}
+                                                            </p>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+
+                                            {/* mobile vertical stepper */}
+                                            <div className="md:hidden flex flex-col">
+                                                {steps.map((s, i) => {
+                                                    const isCurrent = i === currentIndex;
+                                                    return (
+                                                        <div className="flex gap-4" key={s.label}>
+                                                            <div className="flex flex-col items-center">
+                                                                <div
+                                                                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                                                                        s.done
+                                                                            ? "bg-green-50"
+                                                                            : isCurrent
+                                                                            ? "border-2 border-[#B8901F]"
+                                                                            : "border border-black/10"
+                                                                    }`}
+                                                                >
+                                                                    {s.done ? (
+                                                                        <CircleCheck size={16} className="text-green-600" />
+                                                                    ) : isCurrent ? (
+                                                                        <span className="w-1.5 h-1.5 rounded-full bg-[#B8901F]" />
+                                                                    ) : (
+                                                                        <span className="w-1.5 h-1.5 rounded-full bg-black/25" />
+                                                                    )}
+                                                                </div>
+                                                                {i < steps.length - 1 && (
+                                                                    <div className={`w-px flex-1 my-1 ${s.done ? "bg-green-500/50" : "bg-black/10"}`} />
+                                                                )}
+                                                            </div>
+                                                            <div className={i < steps.length - 1 ? "pb-6" : ""}>
+                                                                <p className={`text-sm font-medium ${!s.done && !isCurrent ? "text-black/35" : "text-black"}`}>
+                                                                    {s.label}
+                                                                </p>
+                                                                <p className={`text-xs mt-0.5 ${isCurrent ? "text-[#B8901F]" : "text-black/35"}`}>
+                                                                    {s.detail ?? (s.done ? "Complete" : "Not yet")}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+
+                                            {/* missing documents note */}
+                                            {!documentsComplete && missingDocs.length > 0 && (
+                                                <div className="mt-8 pt-6 border-t border-black/5 flex items-start gap-3">
+                                                    <AlertTriangle size={17} className="text-[#B8901F] mt-0.5 shrink-0" strokeWidth={1.6} />
+                                                    <p className="text-sm text-black/60">
+                                                        Still needed: {missingDocs.join(", ")}. Add {missingDocs.length > 1 ? "these" : "it"} to move on to submission.
+                                                    </p>
+                                                </div>
+                                            )}
+                                        </>
+                                    );
+                                })()}
+                            </div>
+
+                            {/* Right column */}
+                            <div className="flex flex-col gap-8">
+
+                                {/* Admission status + programme facts */}
+                                <div className="rounded-2xl p-6 bg-white border border-black/5">
+                                    <div className="flex items-center justify-between">
+                                        <h3 className="font-serif font-semibold text-base text-black">
+                                            {data.submitted ? "Under review" : "Application in progress"}
+                                        </h3>
+                                        <Clock3 size={19} strokeWidth={1.6} className="text-[#B8901F]" />
+                                    </div>
+                                    <p className="text-sm mt-2 text-black/50 leading-relaxed">
+                                        {data.submitted
+                                            ? "Your application has been received and is awaiting an admission decision."
+                                            : "Complete and submit your application to begin the admission review process."}
+                                    </p>
+
+                                    <dl className="mt-6 flex flex-col">
+                                        <div className="flex items-center justify-between py-2.5 border-t border-black/5">
+                                            <dt className="text-xs text-black/35">Faculty</dt>
+                                            <dd className="text-sm text-black text-right">{data.faculty || "—"}</dd>
+                                        </div>
+                                        <div className="flex items-center justify-between py-2.5 border-t border-black/5">
+                                            <dt className="text-xs text-black/35">Department</dt>
+                                            <dd className="text-sm text-black text-right">{data.department || "—"}</dd>
+                                        </div>
+                                        <div className="flex items-center justify-between py-2.5 border-t border-black/5">
+                                            <dt className="text-xs text-black/35">Programme</dt>
+                                            <dd className="text-sm text-black text-right">{data.programmeTitle || "—"}</dd>
+                                        </div>
+                                    </dl>
+                                </div>
+
+                                {/* Notifications */}
+                        <div className="rounded-2xl bg-white border border-black/5 overflow-hidden">
+
+                        {/* Header */}
+                        <div className="flex items-center justify-between px-6 py-5 border-b border-black/5">
+                            <div className="flex items-center gap-3">
+                                <div className="w-9 h-9 rounded-xl bg-[#1E3A8A]/8 flex items-center justify-center">
+                                    <Bell
+                                        size={17}
+                                        strokeWidth={1.7}
+                                        className="text-[#1E3A8A]"
+                                    />
+                                </div>
+
+                                <div>
+                                    <h3 className="font-serif font-semibold text-base text-black">
+                                        Notifications
+                                    </h3>
+
+                                    {unreadCount > 0 && (
+                                        <p className="text-xs text-black/40 mt-0.5">
+                                            {unreadCount} unread
                                         </p>
+                                    )}
+                                </div>
+                            </div>
 
-                                        {isActive && notification.link && (
-                                            <button
-    type="button"
-    onClick={(event) => {
-        event.stopPropagation()
+                            {unreadCount > 0 && (
+                                <span className="min-w-6 h-6 px-2 rounded-full bg-red-50 text-red-600 text-[11px] font-semibold flex items-center justify-center">
+                                    {unreadCount}
+                                </span>
+                            )}
+                        </div>
 
-        if (notification.link === "/admission/documents") {
-            setActiveSection("documents")
-        }
-    }}
-    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E3A8A] mt-3 hover:text-[#B8901F]"
->
-    View related section
-    <ArrowRight size={13} />
-</button>
+                        {/* Loading */}
+                        {isLoadingNotifications && (
+                            <div className="px-6 py-8 text-center">
+                                <div className="w-5 h-5 mx-auto border-2 border-black/10 border-t-[#1E3A8A] rounded-full animate-spin" />
+
+                                <p className="text-xs text-black/40 mt-3">
+                                    Loading notifications...
+                                </p>
+                            </div>
+                        )}
+
+                        {/* Error */}
+                        {!isLoadingNotifications && notificationError && (
+                            <div className="px-6 py-7 text-center">
+                                <p className="text-xs text-red-500">
+                                    {notificationError}
+                                </p>
+
+                                <button
+                                    onClick={loadNotifications}
+                                    className="text-xs font-medium text-[#1E3A8A] mt-2 hover:text-[#B8901F]"
+                                >
+                                    Try again
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Empty */}
+                        {!isLoadingNotifications &&
+                            !notificationError &&
+                            notifications.length === 0 && (
+                                <div className="px-6 py-8 text-center">
+                                    <Bell
+                                        size={20}
+                                        strokeWidth={1.5}
+                                        className="mx-auto text-black/20"
+                                    />
+
+                                    <p className="text-sm text-black/50 mt-3">
+                                        No notifications yet
+                                    </p>
+
+                                    <p className="text-xs text-black/30 mt-1">
+                                        Updates about your application will appear here.
+                                    </p>
+                                </div>
+                            )}
+
+                        {/* Notification list */}
+                        {!isLoadingNotifications &&
+                            !notificationError &&
+                            notifications.length > 0 && (
+                                <div className="divide-y divide-black/5">
+                                    {notifications.map((notification) => {
+                                        const isUnread = !notification.read_at
+                                        const isActive =
+                                            activeNotification === notification.id
+
+                                        return (
+                                            <div key={notification.id}>
+                                                <button
+                                                    onClick={() =>
+                                                        handleNotificationClick(notification)
+                                                    }
+                                                    className={`w-full text-left px-6 py-4 transition-colors ${
+                                                        isUnread
+                                                            ? "bg-[#FBF7EC]/60 hover:bg-[#FBF7EC]"
+                                                            : "hover:bg-black/[0.015]"
+                                                    }`}
+                                                >
+                                                    <div className="flex items-start gap-3">
+
+                                                        {/* Unread indicator */}
+                                                        <div className="pt-1.5 shrink-0">
+                                                            <span
+                                                                className={`block w-2 h-2 rounded-full ${
+                                                                    isUnread
+                                                                        ? "bg-[#B8901F]"
+                                                                        : "bg-transparent"
+                                                                }`}
+                                                            />
+                                                        </div>
+
+                                                        <div className="min-w-0 flex-1">
+
+                                                            <div className="flex items-start justify-between gap-3">
+                                                                <p
+                                                                    className={`text-sm leading-snug ${
+                                                                        isUnread
+                                                                            ? "font-semibold text-black"
+                                                                            : "font-medium text-black/75"
+                                                                    }`}
+                                                                >
+                                                                    {notification.title}
+                                                                </p>
+
+                                                                <span className="text-[10px] text-black/30 whitespace-nowrap">
+                                                                    {formatNotificationTime(
+                                                                        notification.created_at
+                                                                    )}
+                                                                </span>
+                                                            </div>
+
+                                                            <p
+                                                                className={`text-xs mt-1 leading-relaxed ${
+                                                                    isActive
+                                                                        ? "text-black/65"
+                                                                        : "text-black/45 line-clamp-2"
+                                                                }`}
+                                                            >
+                                                                {notification.message}
+                                                            </p>
+
+                                                            {isActive && notification.link && (
+                                                                <button
+                        type="button"
+                        onClick={(event) => {
+                            event.stopPropagation()
+
+                            if (notification.link === "/admission/documents") {
+                                setActiveSection("documents")
+                            }
+                        }}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E3A8A] mt-3 hover:text-[#B8901F]"
+                            >
+                                View related section
+                                <ArrowRight size={13} />
+                            </button>
                                         )}
                                     </div>
                                 </div>

@@ -138,126 +138,199 @@ const ApplicationContext = createContext<ApplicationContextValue | undefined>(un
 export function ApplicationProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<ApplicationState>(defaultState)
   const [isProfileLoading, setIsProfileLoading] = useState(true)
+  const [isInvoiceLoading, setIsInvoiceLoading] = useState(false)
+const [isApplicationsLoading, setIsApplicationsLoading] = useState(false)
+
+const [profileError, setProfileError] = useState("")
+const [invoiceError, setInvoiceError] = useState("")
+const [applicationsError, setApplicationsError] = useState("")
   const resetApplication = () => {
   localStorage.removeItem("edunova_selection")
   localStorage.removeItem("edunova_submitted")
   setData(defaultState)
   setIsProfileLoading(false)
 }
-const fetchProfile = async () => {
-  if (!getToken()) {
-    throw new Error("Not authenticated")
-  }
-
-  const [profileResponse, invoiceResponse, applicationsResponse] =
-    await Promise.all([
-      getProfile(),
-      getInvoices(),
-      getApplications(),
-    ])
-
-  const profile = profileResponse?.data?.profile
-  const application = profileResponse?.data?.application
-
-  if (!profile) {
-    throw new Error("Profile not found")
-  }
-
-  const applications = applicationsResponse?.data ?? []
-
-  const currentApplication = applications.find(
-    (item: any) =>
-      item.application_number === application?.application_number
-  )
-console.log("CURRENT APPLICATION:", currentApplication)
-  const invoices = invoiceResponse?.data ?? []
-
-  const registrationInvoice = invoices.find(
-    (item: any) =>
-      item.fee_type === "REGISTRATION_FEE"
-  )
-
-  const feePaid = registrationInvoice?.status === "PAID"
-  const submitted =
-    currentApplication?.status === "SUBMITTED"
-
-  setData({
-    ...defaultState,
-    submitted,
-    applicantId: profile.id ?? "",
-    applicantName:
-      `${profile.first_name ?? ""} ${profile.last_name ?? ""}`.trim(),
-    applicantEmail: "",
-    accountCreated: true,
-
-    faculty: application?.faculty ?? "",
-    department: application?.department ?? "",
-    programmeTitle: application?.programme ?? "",
-    applicationNumber: application?.application_number ?? "",
-    applicationId: currentApplication?.id ?? "",
-    feePaid,
-
-    personal: {
-      ...defaultState.personal,
-      date_of_birth: profile.date_of_birth ?? "",
-      gender: profile.gender ?? "",
-      nationality: profile.nationality ?? "",
-      state_of_origin: profile.state_of_origin ?? "",
-      lga_of_origin: profile.lga_of_origin ?? "",
-      address: profile.address ?? "",
-      phone_number: profile.phone_number ?? "",
-      alternate_phone_number:
-        profile.alternate_phone_number ?? "",
-    },
-
-    education: {
-      ...defaultState.education,
-      schoolName:
-        profile.secondary_school_attended ?? "",
-      examType: profile.exam_type ?? "",
-      examNumber: profile.exam_number ?? "",
-      examYear:
-        profile.exam_year?.toString() ?? "",
-      jambNumber:
-        profile.jamb_registration_number ?? "",
-      jambScore:
-        profile.jamb_score?.toString() ?? "",
-      subjects: Array.isArray(profile.olevel_results)
-        ? profile.olevel_results
-        : [],
-    },
-
-    documents: {
-      ...defaultState.documents,
-      primaryResult:
-        profile.olevel_result_url ?? "",
-      passportPhoto:
-        profile.passport_url ?? "",
-      idDocument:
-        profile.birth_certificate_url ?? "",
-      supporting:
-        profile.jamb_result_url ?? "",
-    },
-  })
-}
 
 const refreshProfile = async () => {
-  try {
-    setIsProfileLoading(true)
-    await fetchProfile()
-  } finally {
+  if (!getToken()) {
     setIsProfileLoading(false)
+    setIsInvoiceLoading(false)
+    setIsApplicationsLoading(false)
+    return
+  }
+
+  // Start all three requests independently.
+  setIsProfileLoading(true)
+  setIsInvoiceLoading(true)
+  setIsApplicationsLoading(true)
+
+  setProfileError("")
+  setInvoiceError("")
+  setApplicationsError("")
+
+  // Each request clears its own loading state when it finishes.
+  const profileTask = getProfile().finally(() => {
+    setIsProfileLoading(false)
+  })
+
+  const invoiceTask = getInvoices().finally(() => {
+    setIsInvoiceLoading(false)
+  })
+
+  const applicationsTask = getApplications().finally(() => {
+    setIsApplicationsLoading(false)
+  })
+
+  // One failed request must not cancel the other requests.
+  const [profileResult, invoiceResult, applicationsResult] =
+    await Promise.allSettled([
+      profileTask,
+      invoiceTask,
+      applicationsTask,
+    ])
+
+  let applicationNumber = ""
+
+  // -----------------------------------------
+  // 1. PROFILE
+  // -----------------------------------------
+  if (profileResult.status === "fulfilled") {
+    const profileResponse = profileResult.value
+    const profile = profileResponse?.data?.profile
+    const application = profileResponse?.data?.application
+
+    if (!profile) {
+      setProfileError("Profile information could not be found.")
+    } else {
+      applicationNumber = application?.application_number ?? ""
+
+      setData((prev) => ({
+        ...prev,
+
+        applicantId: profile.id ?? "",
+        applicantName:
+          `${profile.first_name ?? ""} ${profile.last_name ?? ""}`.trim(),
+        applicantEmail: "",
+        accountCreated: true,
+
+        faculty: application?.faculty ?? "",
+        department: application?.department ?? "",
+        programmeTitle: application?.programme ?? "",
+        applicationNumber,
+
+        personal: {
+          ...defaultState.personal,
+          date_of_birth: profile.date_of_birth ?? "",
+          gender: profile.gender ?? "",
+          nationality: profile.nationality ?? "",
+          state_of_origin: profile.state_of_origin ?? "",
+          lga_of_origin: profile.lga_of_origin ?? "",
+          address: profile.address ?? "",
+          phone_number: profile.phone_number ?? "",
+          alternate_phone_number:
+            profile.alternate_phone_number ?? "",
+        },
+
+        education: {
+          ...defaultState.education,
+          schoolName: profile.secondary_school_attended ?? "",
+          examType: profile.exam_type ?? "",
+          examNumber: profile.exam_number ?? "",
+          examYear: profile.exam_year?.toString() ?? "",
+          jambNumber: profile.jamb_registration_number ?? "",
+          jambScore: profile.jamb_score?.toString() ?? "",
+          subjects: Array.isArray(profile.olevel_results)
+            ? profile.olevel_results
+            : [],
+        },
+
+        documents: {
+          ...defaultState.documents,
+          primaryResult: profile.olevel_result_url ?? "",
+          passportPhoto: profile.passport_url ?? "",
+          idDocument: profile.birth_certificate_url ?? "",
+          supporting: profile.jamb_result_url ?? "",
+        },
+      }))
+    }
+  } else {
+    setProfileError(
+      profileResult.reason instanceof Error
+        ? profileResult.reason.message
+        : "Unable to load your profile. Please try again."
+    )
+  }
+
+  // -----------------------------------------
+  // 2. INVOICES
+  // -----------------------------------------
+  if (invoiceResult.status === "fulfilled") {
+    const invoices = invoiceResult.value?.data ?? []
+
+    if (Array.isArray(invoices)) {
+      const registrationInvoice = invoices.find(
+        (item: any) => item.fee_type === "REGISTRATION_FEE"
+      )
+
+      setData((prev) => ({
+        ...prev,
+        feePaid: registrationInvoice?.status === "PAID",
+      }))
+    } else {
+      setInvoiceError("Invalid invoice response received.")
+    }
+  } else {
+    setInvoiceError(
+      invoiceResult.reason instanceof Error
+        ? invoiceResult.reason.message
+        : "Unable to load your invoices. Please try again."
+    )
+  }
+
+  // -----------------------------------------
+  // 3. APPLICATIONS
+  // -----------------------------------------
+  if (applicationsResult.status === "fulfilled") {
+    const applications = applicationsResult.value?.data ?? []
+
+    if (Array.isArray(applications)) {
+      setData((prev) => {
+        const currentApplicationNumber =
+          applicationNumber || prev.applicationNumber
+
+        const currentApplication = applications.find(
+          (item: any) =>
+            item.application_number === currentApplicationNumber
+        )
+
+        return {
+          ...prev,
+          applicationId: currentApplication?.id ?? "",
+          submitted: currentApplication?.status === "SUBMITTED",
+        }
+      })
+    } else {
+      setApplicationsError("Invalid applications response received.")
+    }
+  } else {
+    setApplicationsError(
+      applicationsResult.reason instanceof Error
+        ? applicationsResult.reason.message
+        : "Unable to load your applications. Please try again."
+    )
   }
 }
 
 useEffect(() => {
+  if (!getToken()) {
+    setIsProfileLoading(false);
+    return;
+  }
+
   refreshProfile().catch((error) => {
-    console.error(
-      "Failed to load application profile:",
-      error
-    )
-  })
-}, [])
+    console.error("Failed to load application profile:", error);
+  });
+}, []);
 
 // Used by callers (AdmissionFlow): rejects on failure
 // const refreshProfile = async () => {
@@ -346,9 +419,17 @@ const progressPercent = (mode: "olevel" | "degree") => {
 
   return (
     <ApplicationContext.Provider
-  value={{
+value={{
     data,
+
     isProfileLoading,
+    isInvoiceLoading,
+    isApplicationsLoading,
+
+    profileError,
+    invoiceError,
+    applicationsError,
+
     refreshProfile,
     resetApplication,
     setTrack,

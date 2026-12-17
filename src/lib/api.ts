@@ -1,4 +1,6 @@
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:5000/api/v1"
+const BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  "https://edunova-backend-stn1.onrender.com/api/v1";
 const TOKEN_KEY = "edunova_token"
 let sessionEnded = false
 let expiryTimer: number | undefined
@@ -53,47 +55,136 @@ export function scheduleSessionExpiry() {
   }
   expiryTimer = window.setTimeout(() => handleSessionExpired(), msLeft)
 }
+const REQUEST_TIMEOUT = 30000; // 30 seconds
+
 interface ApiOptions extends RequestInit {
-  auth?: boolean
+  auth?: boolean;
+  timeout?: number;
+  loadingKey?: string;
 }
 
-async function apiFetch(path: string, options: ApiOptions = {}): Promise<any> {
-  const { auth = true, headers, ...rest } = options
+async function apiFetch(
+  path: string,
+  options: ApiOptions = {}
+): Promise<any> {
+  const {
+    auth = true,
+    headers,
+    signal: externalSignal,
+    timeout = REQUEST_TIMEOUT,
+    loadingKey = path,
+    ...rest
+  } = options;
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let sessionExpired = false;
 
   const finalHeaders: Record<string, string> = {
     ...(headers as Record<string, string>),
-  }
+  };
 
   if (rest.body && !(rest.body instanceof FormData)) {
-    finalHeaders["Content-Type"] = "application/json"
+    finalHeaders["Content-Type"] = "application/json";
   }
 
   if (auth) {
-    const token = getToken()
-    if (token) finalHeaders["Authorization"] = `Bearer ${token}`
+    const token = getToken();
+
+    if (token) {
+      finalHeaders["Authorization"] = `Bearer ${token}`;
+    }
   }
 
-  const res = await fetch(`${BASE_URL}${path}`, { ...rest, headers: finalHeaders })
+  const handleExternalAbort = () => controller.abort();
 
-  let data: any = null
+  if (externalSignal?.aborted) {
+    controller.abort();
+  } else {
+    externalSignal?.addEventListener("abort", handleExternalAbort);
+  }
+
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeout);
+
+  // Tell the application that a request has started.
+  window.dispatchEvent(
+    new CustomEvent("edunova:request-start", {
+      detail: { key: loadingKey },
+    })
+  );
+
   try {
-    data = await res.json()
-  } catch {
-    data = null
-  }
+    const res = await fetch(`${BASE_URL}${path}`, {
+      ...rest,
+      headers: finalHeaders,
+      signal: controller.signal,
+    });
 
-  if (!res.ok) {
-    if (res.status === 401 && auth) {
-      handleSessionExpired()
-      throw new Error("Session expired")
+    let data: any = null;
+
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
     }
 
-    throw new Error(
-      data?.message || data?.error || data?.msg || `Request failed (${res.status})`
-    )
-  }
+    if (!res.ok) {
+      if (res.status === 401 && auth) {
+        sessionExpired = true;
+        handleSessionExpired();
+        throw new Error("Session expired");
+      }
 
-  return data
+      throw new Error(
+        data?.message ||
+        data?.error ||
+        data?.msg ||
+        `Request failed (${res.status})`
+      );
+    }
+
+    return data;
+  } catch (error) {
+    let message = "Something went wrong. Please try again.";
+
+    if (timedOut) {
+      message = "Request timed out. The server took too long to respond. Please try again.";
+    } else if (externalSignal?.aborted) {
+      message = "Request was cancelled.";
+    } else if (!navigator.onLine) {
+      message = "No internet connection. Please check your network and try again.";
+    } else if (error instanceof Error) {
+      message = error.message;
+    }
+
+    // Avoid showing a second notification for an expired session.
+    if (!sessionExpired) {
+      window.dispatchEvent(
+        new CustomEvent("edunova:api-error", {
+          detail: { message },
+        })
+      );
+    }
+
+    throw new Error(message);
+  } finally {
+    window.clearTimeout(timeoutId);
+
+    externalSignal?.removeEventListener(
+      "abort",
+      handleExternalAbort
+    );
+
+    // Tell the application that this request has finished.
+    window.dispatchEvent(
+      new CustomEvent("edunova:request-end", {
+        detail: { key: loadingKey },
+      })
+    );
+  }
 }
 export function register(payload: {
   first_name: string

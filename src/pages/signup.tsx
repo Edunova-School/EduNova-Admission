@@ -13,7 +13,14 @@ import { Link } from "react-router-dom";
 import logo from "../assets/EDUNOVA VERTICAL.webp";
 import { useState, useEffect } from "react";
 
-const programmeTypes = [
+const programmeTypes: {
+  icon: typeof GraduationCap;
+  title: string;
+  tagline: string;
+  description: string;
+  path?: string;
+  active: boolean;
+}[] = [
   {
     icon: GraduationCap,
     title: "Undergraduate Programmes",

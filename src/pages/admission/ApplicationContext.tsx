@@ -68,7 +68,17 @@ interface ApplicationState {
 
 interface ApplicationContextValue {
   data: ApplicationState
+
+  // Loading states
   isProfileLoading: boolean
+  isInvoiceLoading: boolean
+  isApplicationsLoading: boolean
+
+  // Error states
+  profileError: string
+  invoiceError: string
+  applicationsError: string
+
   refreshProfile: () => Promise<void>
     resetApplication: () => void
   setTrack: (track: Track) => void

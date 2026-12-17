@@ -4,7 +4,7 @@
     import {
         ChevronLeft, ChevronRight, Building2, GraduationCap, Clock, Layers, Award,
         CheckCircle2, FileText, Eye, EyeOff, Sparkles, LogOut, KeyRound,
-        UserPlus, LogIn, UserCheck, UserPlus2, ClipboardCheck, FileCheck2, AlertTriangle, ArrowRight, UserRound, Bell, Clock3, CircleCheck, LockKeyhole,
+        UserPlus, LogIn, UserCheck, UserPlus2, ClipboardCheck, FileCheck2, Loader2, AlertTriangle, ArrowRight, UserRound, Bell, Clock3, CircleCheck, LockKeyhole,
     } from "lucide-react"
     import logo from "../../assets/EDUNOVA VERTICAL.webp";
     import { useApplication } from "./ApplicationContext"

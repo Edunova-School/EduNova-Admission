@@ -211,13 +211,6 @@
     isEducationComplete,
     refreshProfile,
     resetApplication,
-    isProfileLoading,
-    isInvoiceLoading,
-    isApplicationsLoading,
-
-    profileError,
-    invoiceError,
-    applicationsError,
     } = useApplication()
 
         const [step, setStep] = useState<Step>("entry")
@@ -1411,6 +1404,17 @@ useEffect(() => {
                         </div>
                     )
                 })}
+                {isLoadingDashboard && (
+    <div className="flex items-center gap-2 rounded-xl border border-[#B8901F]/20 bg-[#FBF7EC] px-4 py-3 mb-5">
+        <Loader2
+            size={16}
+            className="animate-spin text-[#B8901F]"
+        />
+        <p className="text-sm text-black/60">
+            Loading your application information...
+        </p>
+    </div>
+)}
             </div>
         )}
 </div>

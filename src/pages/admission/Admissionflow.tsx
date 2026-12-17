@@ -237,6 +237,7 @@
     });
         const [otp, setOtp] = useState("")
     const [verifyError, setVerifyError] = useState("")
+    const [emailVerified, setEmailVerified] = useState(false)
         const programme = department ? config.programmesByDept[department] ?? null : null
 useEffect(() => {
     const authenticated = sessionStorage.getItem(
@@ -247,35 +248,50 @@ useEffect(() => {
         "edunova_pending_verification"
     )
 
-    // User created an account but has not verified
-    // their email yet. Keep them on OTP, including refresh.
- if (pendingVerification) {
-    sessionStorage.removeItem("edunova_pending_verification")
-    sessionStorage.removeItem("edunova_pending_email")
+    const pendingEmail = sessionStorage.getItem(
+        "edunova_pending_email"
+    )
 
-    setOtp("")
-    setVerifyError("")
-    setIsRestoringSession(false)
-    return
-}
+    const verificationCompleted = sessionStorage.getItem(
+        "edunova_email_verified"
+    )
 
-if (authenticated && getToken()) {
-    setStep("dashboard");
-    setIsRestoringSession(false);
+    // Restore the OTP screen if registration is pending.
+    if (pendingVerification === "true" && pendingEmail) {
+        setForm((prev) => ({
+            ...prev,
+            email: pendingEmail,
+        }))
 
-    refreshProfile().catch((error) => {
-        console.error("Failed to restore applicant profile:", error);
-    });
+        setEmailVerified(verificationCompleted === "true")
+        setOtp("")
+        setVerifyError("")
+        setStep("verify")
+        setIsRestoringSession(false)
+        return
+    }
 
-    return;
-}
+    // Restore an authenticated applicant.
+    if (authenticated && getToken()) {
+        setStep("dashboard")
+        setIsRestoringSession(false)
 
-// Flag without a token = stale session
-sessionStorage.removeItem("edunova_authenticated")
-setIsRestoringSession(false)
+        refreshProfile().catch((error) => {
+            console.error(
+                "Failed to restore applicant profile:",
+                error
+            )
+        })
+
+        return
+    }
+
+    // Remove stale authentication state.
+    sessionStorage.removeItem("edunova_authenticated")
 
     setIsRestoringSession(false)
 }, [])
+
     useEffect(() => {
         if (data.track !== track) setTrack(track)
     }, [track, data.track, setTrack])
@@ -422,57 +438,114 @@ useEffect(() => {
     setIsSubmitting(true)
 
     try {
-    await register({
-    first_name: form.firstName,
-    last_name: form.lastName,
-    phone_number: form.phone,
-    email: form.email,
-    password: form.password,
-    programme_name: programme?.title ?? "",
-    });
-    await login(form.email, form.password);
-    sessionStorage.setItem("edunova_pending_verification", "true");
-    sessionStorage.setItem("edunova_pending_email", form.email);
-        setSelection(faculty, department, programme?.title ?? "")
-        setAccountCreated(
-        `${form.firstName} ${form.lastName}`.trim(),
-        form.email
+        await register({
+            first_name: form.firstName.trim(),
+            last_name: form.lastName.trim(),
+            phone_number: form.phone.trim(),
+            email: form.email.trim().toLowerCase(),
+            password: form.password,
+            programme_name: programme?.title ?? "",
+        })
+
+        // Save pending verification details.
+        sessionStorage.setItem(
+            "edunova_pending_verification",
+            "true"
         )
+
+        sessionStorage.setItem(
+            "edunova_pending_email",
+            form.email.trim().toLowerCase()
+        )
+
+        sessionStorage.removeItem("edunova_email_verified")
+        sessionStorage.removeItem("edunova_authenticated")
+
+        setEmailVerified(false)
+        setOtp("")
+        setVerifyError("")
+
+        // Preserve the applicant's selected programme.
+        setSelection(
+            faculty,
+            department,
+            programme?.title ?? ""
+        )
+
+        setAccountCreated(
+            `${form.firstName} ${form.lastName}`.trim(),
+            form.email.trim().toLowerCase()
+        )
+
+        // Go directly to OTP verification.
         setStep("verify")
+
     } catch (err) {
-    setAccountError(
-        err instanceof Error
-        ? err.message
-        : "Something went wrong. Please try again."
-    )
+        setAccountError(
+            err instanceof Error
+                ? err.message
+                : "Something went wrong. Please try again."
+        )
     } finally {
         setIsSubmitting(false)
     }
-    }
+}
     const handleVerifyContinue = async () => {
     setVerifyError("")
     setIsSubmitting(true)
 
     try {
-        await verifyEmail(form.email, otp)
+        const email = form.email.trim().toLowerCase()
 
-        sessionStorage.removeItem("edunova_pending_verification")
-        sessionStorage.removeItem("edunova_pending_email")
-        sessionStorage.setItem("edunova_authenticated", "true")
+        // First verify the OTP.
+        if (!emailVerified) {
+            await verifyEmail(email, otp)
 
+            setEmailVerified(true)
+
+            sessionStorage.setItem(
+                "edunova_email_verified",
+                "true"
+            )
+        }
+
+        // Only log in after successful email verification.
+        await login(email, form.password)
+
+        // Authentication succeeded.
+        sessionStorage.removeItem(
+            "edunova_pending_verification"
+        )
+
+        sessionStorage.removeItem(
+            "edunova_pending_email"
+        )
+
+        sessionStorage.removeItem(
+            "edunova_email_verified"
+        )
+
+        sessionStorage.setItem(
+            "edunova_authenticated",
+            "true"
+        )
+
+        // Load the applicant's profile.
         await refreshProfile()
 
+        // Continue to the applicant dashboard.
         setStep("created")
+
     } catch (err) {
         setVerifyError(
-        err instanceof Error
-            ? err.message
-            : "Invalid or expired OTP. Please try again."
+            err instanceof Error
+                ? err.message
+                : "Verification or login failed. Please try again."
         )
     } finally {
         setIsSubmitting(false)
     }
-    }
+}
     
     const getNextApplicationStep = () => {
         if (!isPersonalComplete) {
@@ -566,7 +639,13 @@ useEffect(() => {
                 disabled={otp.length !== 6 || isSubmitting}
                 className="w-full bg-[#14263F] text-white text-sm font-semibold px-8 py-3.5 rounded-xl hover:-translate-y-0.5 hover:shadow-md transition-all duration-300 disabled:opacity-40"
             >
-                {isSubmitting ? "Verifying..." : "Verify Email"}
+                {isSubmitting
+    ? emailVerified
+        ? "Logging in..."
+        : "Verifying..."
+    : emailVerified
+        ? "Continue"
+        : "Verify Email"}
             </button>
         </div>
     )}

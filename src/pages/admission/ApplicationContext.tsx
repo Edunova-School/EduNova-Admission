@@ -82,6 +82,7 @@ interface ApplicationState {
   documents: Documents
   feePaid: boolean
   submitted: boolean
+  applicationStatus: string;
 }
 
 interface ApplicationContextValue {
@@ -182,6 +183,7 @@ const defaultState: ApplicationState = {
 
   feePaid: false,
   submitted: false,
+  applicationStatus: "",
 }
 
 const mockEduNovaRecord = {
@@ -285,7 +287,10 @@ export function ApplicationProvider({
 
     if (profileResult.status === "fulfilled") {
       const profileResponse = profileResult.value
-
+      console.log(
+  "APPLICANT PROFILE RESPONSE:",
+  profileResponse.data
+)
       const profile = profileResponse?.data?.profile
       const application = profileResponse?.data?.application
 
@@ -428,24 +433,27 @@ export function ApplicationProvider({
           )
 
           const applicationStatus =
-            String(currentApplication?.status ?? "")
+          String(currentApplication?.status ?? "").toUpperCase()
 
-          const submittedStatuses = [
-            "SUBMITTED",
-            "UNDER_REVIEW",
-            "OFFERED",
-            "REJECTED",
-          ]
+         const submittedStatuses = [
+  "SUBMITTED",
+  "UNDER_REVIEW",
+  "OFFERED",
+  "REJECTED",
+  "ACCEPTED",
+]
 
           return {
-            ...prev,
+    ...prev,
 
-            applicationId:
-              currentApplication?.id ?? "",
+    applicationId:
+        currentApplication?.id ?? "",
 
-            submitted:
-              submittedStatuses.includes(applicationStatus),
-          }
+    applicationStatus,
+
+    submitted:
+        submittedStatuses.includes(applicationStatus),
+}
         })
       } else {
         setApplicationsError(
@@ -647,7 +655,6 @@ export function ApplicationProvider({
       data.feePaid,
       data.submitted,
     ]
-
     return Math.round(
       (flags.filter(Boolean).length / flags.length) * 100
     )

@@ -16,6 +16,7 @@ import ReviewApplication from "./pages/admission/Reviewapplication";
 import ApplicationFeePage from "./pages/admission/Applicationfeepage";
 import SubmitApplicationPage from "./pages/admission/Submitapplicationpage";
 import VerifyEmail from "./pages/admission/VerifyEmail";
+import AcceptanceFeePage from "./pages/admission/Acceptacncefee";
 
 const DEFAULT_MSG = "Your session has expired. Please login again to continue.";
 
@@ -56,7 +57,6 @@ function App() {
 
   return (
     <div>
-      {/* Global internet and API error notifications */}
       <GlobalAppNotifications />
 
       <ApplicationProvider>
@@ -64,13 +64,13 @@ function App() {
           <Route path="/" element={<AdmissionPortal />} />
 
           <Route
-            path="/admission/apply/:track"
-            element={<AdmissionFlow />}
+            path="/verify-email/:token"
+            element={<VerifyEmail />}
           />
 
           <Route
-            path="/verify-email/:token"
-            element={<VerifyEmail />}
+            path="/admission/apply/:track"
+            element={<AdmissionFlow />}
           />
 
           <Route element={<ApplicantLayout />}>
@@ -102,6 +102,11 @@ function App() {
             <Route
               path="/admission/apply/:track/submit"
               element={<SubmitApplicationPage />}
+            />
+
+            <Route
+              path="/admission/apply/:track/acceptance-fee"
+              element={<AcceptanceFeePage />}
             />
           </Route>
         </Routes>

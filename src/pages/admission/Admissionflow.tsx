@@ -1,4 +1,4 @@
-    import { register, login, logout, verifyEmail, getToken, getNotifications, getUnreadNotifications, markNotificationAsRead } from "../../lib/api"
+    import { register, login, logout, verifyEmail, getToken, getNotifications, getUnreadNotifications, markNotificationAsRead, replaceDocument  } from "../../lib/api"
     import { useState, useEffect } from "react"
     import { useNavigate, useParams } from "react-router-dom"
     import {
@@ -25,6 +25,12 @@
     read_at: string | null
     created_at: string
     data: Record<string, any>
+}
+type SelectedReplacementDocument = {
+  id: string
+  type: string
+  title: string
+  message: string
 }
 
     const flowOrder: Step[] = ["entry", "faculty", "department", "programme", "requirements", "applicantType", "account", "created"]
@@ -170,9 +176,57 @@
         const [isLoadingNotifications, setIsLoadingNotifications] = useState(false)
         const [notificationError, setNotificationError] = useState("")
         const [activeNotification, setActiveNotification] = useState<string | null>(null)
-
+        const [selectedReplacementDocument, setSelectedReplacementDocument] = useState<SelectedReplacementDocument | null>(null)
+        const [isReplacingDocument, setIsReplacingDocument] = useState(false)
+const [replacementSuccess, setReplacementSuccess] = useState("")
+const [replacementError, setReplacementError] = useState("")
         const navigate = useNavigate()
-                
+          
+        const handleDocumentReplacement = async (file: File) => {
+  if (!selectedReplacementDocument) return
+
+  setReplacementError("")
+  setReplacementSuccess("")
+
+  const allowedTypes = [
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+  ]
+
+  if (!allowedTypes.includes(file.type)) {
+    setReplacementError("Please upload a PDF, JPEG, or PNG file.")
+    return
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    setReplacementError("File size must not exceed 5MB.")
+    return
+  }
+
+  try {
+    setIsReplacingDocument(true)
+
+    await replaceDocument(
+      selectedReplacementDocument.id,
+      file
+    )
+
+    setReplacementSuccess(
+      "Your replacement document has been uploaded successfully."
+    )
+
+    setSelectedReplacementDocument(null)
+  } catch (error) {
+    console.error("Document replacement failed:", error)
+
+    setReplacementError(
+      "Unable to upload your replacement document. Please try again."
+    )
+  } finally {
+    setIsReplacingDocument(false)
+  }
+}
         const loadNotifications = async () => {
         setIsLoadingNotifications(true);
         setNotificationError("");
@@ -197,7 +251,15 @@
             setIsLoadingNotifications(false);
         }
         };
+const clearPendingVerification = () => {
+    sessionStorage.removeItem("edunova_pending_verification")
+    sessionStorage.removeItem("edunova_pending_email")
+    sessionStorage.removeItem("edunova_email_verified")
 
+    setEmailVerified(false)
+    setOtp("")
+    setVerifyError("")
+}
 
     const {
     data,
@@ -255,7 +317,7 @@ useEffect(() => {
     const verificationCompleted = sessionStorage.getItem(
         "edunova_email_verified"
     )
-
+    
     // Restore the OTP screen if registration is pending.
     if (pendingVerification === "true" && pendingEmail) {
         setForm((prev) => ({
@@ -292,21 +354,59 @@ useEffect(() => {
     setIsRestoringSession(false)
 }, [])
 
+useEffect(() => {
+    if (step !== "verify") return
+
+    // Add a browser-history entry for the OTP screen.
+    // This entry survives a page refresh.
+    if (!window.history.state?.otpVerificationGuard) {
+        window.history.pushState(
+            { otpVerificationGuard: true },
+            "",
+            window.location.href
+        )
+    }
+
+    const handleBrowserBack = () => {
+        // The user is abandoning the pending OTP screen.
+        clearPendingVerification()
+
+        // Keep the user on the admission flow.
+        window.history.pushState(
+            { otpVerificationAbandoned: true },
+            "",
+            window.location.href
+        )
+
+        setStep("entry")
+    }
+
+    window.addEventListener("popstate", handleBrowserBack)
+
+    return () => {
+        window.removeEventListener("popstate", handleBrowserBack)
+    }
+}, [step])
     useEffect(() => {
         if (data.track !== track) setTrack(track)
     }, [track, data.track, setTrack])
 
         const goBack = () => {
-            const idx = flowOrder.indexOf(step)
-            if (idx > 0) {
-                let prevStep = flowOrder[idx - 1]
-                if (prevStep === "requirements" && !config.hasApplicantTypeStep) {
-                }
-                setStep(prevStep)
-            } else {
-                setStep("entry")
-            }
-        }
+    if (step === "verify") {
+        clearPendingVerification()
+        setStep("entry")
+        return
+    }
+
+    const idx = flowOrder.indexOf(step)
+
+    if (idx > 0) {
+        const prevStep = flowOrder[idx - 1]
+        setStep(prevStep)
+    } else {
+        setStep("entry")
+    }
+}
         const canCreateAccount =
     form.firstName.trim() !== "" &&
     form.lastName.trim() !== "" &&
@@ -403,6 +503,40 @@ const handleNotificationClick = async (
         )
     }
 }
+
+const handleViewRelatedSection = (
+    notification: Notification
+) => {
+   
+
+    if (
+        notification.notification_type === "DOCUMENT_REPLACEMENT" &&
+        notification.data?.document_id
+    ) {
+        setSelectedReplacementDocument({
+            id: notification.data.document_id,
+            type: notification.data.document_type,
+            message: notification.message,
+            title: notification.title,
+        })
+
+        setReplacementError("")
+        setReplacementSuccess("")
+    }
+
+    setActiveSection("documents")
+
+}
+
+
+// const [isReplacingDocument, setIsReplacingDocument] =
+//     useState(false)
+
+// const [replacementError, setReplacementError] =
+//     useState("")
+
+// const [replacementSuccess, setReplacementSuccess] =
+//     useState("")
 useEffect(() => {
   const onExpired = () => {
     resetApplication()
@@ -422,10 +556,8 @@ useEffect(() => {
     const testNotifications = async () => {
         try {
             const response = await getNotifications()
-            console.log("NOTIFICATIONS RESPONSE:", response)
-
             const unread = await getUnreadNotifications()
-            console.log("UNREAD NOTIFICATIONS RESPONSE:", unread)
+            
         } catch (error) {
             console.error("NOTIFICATION ERROR:", error)
         }
@@ -1134,10 +1266,16 @@ useEffect(() => {
                                 <div className="flex items-center justify-between mt-7">
                                     <span className="inline-flex items-center gap-2 text-xs text-white/65">
                                         <span className="w-1.5 h-1.5 rounded-full bg-[#B8901F]" />
-                                        {data.submitted ? "Submitted — awaiting decision" : "In progress"}
+                                        {data.applicationStatus === "ACCEPTED"
+                                            ? "Admission accepted"
+                                            : data.applicationStatus === "OFFERED"
+                                            ? "Admission offered"
+                                            : data.submitted
+                                            ? "Submitted — awaiting decision"
+                                            : "In progress"}
                                     </span>
 
-                                    {!data.submitted && (
+                                    {!data.submitted && !["OFFERED", "ACCEPTED"].includes(data.applicationStatus) && (
                                         <button
                                             onClick={() =>
                                                 navigate(`/admission/apply/${track}/${getNextApplicationStep()}`)
@@ -1151,6 +1289,56 @@ useEffect(() => {
                                 </div>
                             </div>
                         </div>
+                        {/* Acceptance Fee — visible only to applicants offered admission */}
+                            
+{/* Admission status and acceptance fee actions */}
+{["OFFERED", "ACCEPTED"].includes(data.applicationStatus) && (
+    <div className="rounded-2xl border border-[#B8901F]/25 bg-white p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+        <div>
+            <div className="flex items-center gap-2 mb-2">
+                <span className={`w-2 h-2 rounded-full ${
+                    data.applicationStatus === "ACCEPTED"
+                        ? "bg-green-500"
+                        : "bg-[#B8901F]"
+                }`} />
+
+                <p className={`text-xs font-semibold uppercase tracking-wider ${
+                    data.applicationStatus === "ACCEPTED"
+                        ? "text-green-700"
+                        : "text-[#A47F17]"
+                }`}>
+                    {data.applicationStatus === "ACCEPTED"
+                        ? "Admission Accepted"
+                        : "Admission Offered"}
+                </p>
+            </div>
+
+            <h3 className="font-serif text-xl font-semibold text-black">
+                {data.applicationStatus === "ACCEPTED"
+                    ? "Congratulations! You've accepted your admission."
+                    : "Congratulations! You've been offered admission."}
+            </h3>
+
+            <p className="text-sm text-black/50 mt-2 leading-relaxed">
+                {data.applicationStatus === "ACCEPTED"
+                    ? "Your admission acceptance has been confirmed."
+                    : "Proceed to pay your acceptance fee and formally accept your admission offer."}
+            </p>
+        </div>
+
+        {data.applicationStatus === "OFFERED" && (
+            <button
+                onClick={() =>
+                    navigate("/admission/apply/undergraduate/acceptance-fee")
+                }
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#B8901F] text-[#0B1524] text-sm font-semibold hover:bg-[#A47F17] transition-colors"
+            >
+                Proceed to Acceptance Fee
+                <ArrowRight size={16} />
+            </button>
+        )}
+    </div>
+)}
 
                         {/* Quick nav strip — real tap targets, not bare links */}
                         {/* Application sections */}
@@ -1285,34 +1473,93 @@ useEffect(() => {
                             <div className="flex flex-col gap-8">
 
                                 {/* Admission status + programme facts */}
-                                <div className="rounded-2xl p-6 bg-white border border-black/5">
-                                    <div className="flex items-center justify-between">
-                                        <h3 className="font-serif font-semibold text-base text-black">
-                                            {data.submitted ? "Under review" : "Application in progress"}
-                                        </h3>
-                                        <Clock3 size={19} strokeWidth={1.6} className="text-[#B8901F]" />
-                                    </div>
-                                    <p className="text-sm mt-2 text-black/50 leading-relaxed">
-                                        {data.submitted
-                                            ? "Your application has been received and is awaiting an admission decision."
-                                            : "Complete and submit your application to begin the admission review process."}
-                                    </p>
+                                
+{/* Admission status + programme facts */}
+<div className="rounded-2xl p-6 bg-white border border-black/5 shadow-sm">
+    <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+            <div className="flex items-center gap-2 mb-2">
+                <span className={`w-2 h-2 rounded-full ${
+                    data.applicationStatus === "ACCEPTED"
+                        ? "bg-green-500"
+                        : data.applicationStatus === "OFFERED"
+                        ? "bg-[#B8901F]"
+                        : "bg-blue-500"
+                }`} />
 
-                                    <dl className="mt-6 flex flex-col">
-                                        <div className="flex items-center justify-between py-2.5 border-t border-black/5">
-                                            <dt className="text-xs text-black/35">Faculty</dt>
-                                            <dd className="text-sm text-black text-right">{data.faculty || "—"}</dd>
-                                        </div>
-                                        <div className="flex items-center justify-between py-2.5 border-t border-black/5">
-                                            <dt className="text-xs text-black/35">Department</dt>
-                                            <dd className="text-sm text-black text-right">{data.department || "—"}</dd>
-                                        </div>
-                                        <div className="flex items-center justify-between py-2.5 border-t border-black/5">
-                                            <dt className="text-xs text-black/35">Programme</dt>
-                                            <dd className="text-sm text-black text-right">{data.programmeTitle || "—"}</dd>
-                                        </div>
-                                    </dl>
-                                </div>
+                <span className={`text-[10px] font-semibold uppercase tracking-[0.14em] ${
+                    data.applicationStatus === "ACCEPTED"
+                        ? "text-green-700"
+                        : data.applicationStatus === "OFFERED"
+                        ? "text-[#A47F17]"
+                        : "text-black/40"
+                }`}>
+                    {data.applicationStatus === "ACCEPTED"
+                        ? "Admission confirmed"
+                        : data.applicationStatus === "OFFERED"
+                        ? "Offer received"
+                        : data.submitted
+                        ? "Application submitted"
+                        : "Application progress"}
+                </span>
+            </div>
+
+            <h3 className="font-serif font-semibold text-xl text-black">
+                {data.applicationStatus === "ACCEPTED"
+                    ? "Admission accepted"
+                    : data.applicationStatus === "OFFERED"
+                    ? "Congratulations! Admission offered"
+                    : data.submitted
+                    ? "Application under review"
+                    : "Application in progress"}
+            </h3>
+
+            <p className="text-sm mt-2 text-black/55 leading-relaxed">
+                {data.applicationStatus === "ACCEPTED"
+                    ? "Congratulations! You have successfully accepted your admission. Your place in the programme has been confirmed."
+                    : data.applicationStatus === "OFFERED"
+                    ? "You have been offered admission. Proceed to pay your acceptance fee to confirm your place."
+                    : data.submitted
+                    ? "Your application has been received and is awaiting an admission decision."
+                    : "Complete and submit your application to begin the admission review process."}
+            </p>
+        </div>
+
+        <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+            data.applicationStatus === "ACCEPTED"
+                ? "bg-green-50"
+                : data.applicationStatus === "OFFERED"
+                ? "bg-[#FBF7EC]"
+                : "bg-blue-50"
+        }`}>
+            {data.applicationStatus === "ACCEPTED" ? (
+                <CheckCircle2 size={22} className="text-green-600" />
+            ) : data.applicationStatus === "OFFERED" ? (
+                <GraduationCap size={22} className="text-[#B8901F]" />
+            ) : (
+                <Clock3 size={21} className="text-blue-500" />
+            )}
+        </div>
+    </div>
+
+    <dl className="mt-6 flex flex-col">
+        <div className="flex items-center justify-between gap-4 py-3 border-t border-black/5">
+            <dt className="text-xs text-black/40">Faculty</dt>
+            <dd className="text-sm text-black text-right font-medium">{data.faculty || "—"}</dd>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 py-3 border-t border-black/5">
+            <dt className="text-xs text-black/40">Department</dt>
+            <dd className="text-sm text-black text-right font-medium">{data.department || "—"}</dd>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 py-3 border-t border-black/5">
+            <dt className="text-xs text-black/40">Programme</dt>
+            <dd className="text-sm text-black text-right font-medium">{data.programmeTitle || "—"}</dd>
+        </div>
+    </dl>
+</div>
+
 
                                 {/* Notifications */}
                         <div className="rounded-2xl bg-white border border-black/5 overflow-hidden">
@@ -1406,82 +1653,76 @@ useEffect(() => {
                                         const isActive =
                                             activeNotification === notification.id
 
-                                        return (
-                                            <div key={notification.id}>
-                                                <button
-                                                    onClick={() =>
-                                                        handleNotificationClick(notification)
-                                                    }
-                                                    className={`w-full text-left px-6 py-4 transition-colors ${
-                                                        isUnread
-                                                            ? "bg-[#FBF7EC]/60 hover:bg-[#FBF7EC]"
-                                                            : "hover:bg-black/[0.015]"
-                                                    }`}
-                                                >
-                                                    <div className="flex items-start gap-3">
+                                        
+return (
+    <div
+        key={notification.id}
+        className={`px-6 py-4 transition-colors ${
+            isUnread
+                ? "bg-[#FBF7EC]/60 hover:bg-[#FBF7EC]"
+                : "hover:bg-black/[0.015]"
+        }`}
+    >
+        <button
+            type="button"
+            onClick={() => handleNotificationClick(notification)}
+            className="w-full text-left"
+        >
+            <div className="flex items-start gap-3">
+                {/* Unread indicator */}
+                <div className="pt-1.5 shrink-0">
+                    <span
+                        className={`block w-2 h-2 rounded-full ${
+                            isUnread
+                                ? "bg-[#B8901F]"
+                                : "bg-transparent"
+                        }`}
+                    />
+                </div>
 
-                                                        {/* Unread indicator */}
-                                                        <div className="pt-1.5 shrink-0">
-                                                            <span
-                                                                className={`block w-2 h-2 rounded-full ${
-                                                                    isUnread
-                                                                        ? "bg-[#B8901F]"
-                                                                        : "bg-transparent"
-                                                                }`}
-                                                            />
-                                                        </div>
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-3">
+                        <p
+                            className={`text-sm leading-snug ${
+                                isUnread
+                                    ? "font-semibold text-black"
+                                    : "font-medium text-black/75"
+                            }`}
+                        >
+                            {notification.title}
+                        </p>
 
-                                                        <div className="min-w-0 flex-1">
+                        <span className="text-[10px] text-black/30 whitespace-nowrap">
+                            {formatNotificationTime(notification.created_at)}
+                        </span>
+                    </div>
 
-                                                            <div className="flex items-start justify-between gap-3">
-                                                                <p
-                                                                    className={`text-sm leading-snug ${
-                                                                        isUnread
-                                                                            ? "font-semibold text-black"
-                                                                            : "font-medium text-black/75"
-                                                                    }`}
-                                                                >
-                                                                    {notification.title}
-                                                                </p>
+                    <p
+                        className={`text-xs mt-1 leading-relaxed ${
+                            isActive
+                                ? "text-black/65"
+                                : "text-black/45 line-clamp-2"
+                        }`}
+                    >
+                        {notification.message}
+                    </p>
+                </div>
+            </div>
+        </button>
 
-                                                                <span className="text-[10px] text-black/30 whitespace-nowrap">
-                                                                    {formatNotificationTime(
-                                                                        notification.created_at
-                                                                    )}
-                                                                </span>
-                                                            </div>
+        {isActive && notification.link && (
+            <button
+                type="button"
+                onClick={() => handleViewRelatedSection(notification)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E3A8A] mt-3 ml-5 hover:text-[#B8901F]"
+            >
+                View related section
+                <ArrowRight size={13} />
+            </button>
+        )}
+    </div>
+)
 
-                                                            <p
-                                                                className={`text-xs mt-1 leading-relaxed ${
-                                                                    isActive
-                                                                        ? "text-black/65"
-                                                                        : "text-black/45 line-clamp-2"
-                                                                }`}
-                                                            >
-                                                                {notification.message}
-                                                            </p>
-
-                                                            {isActive && notification.link && (
-                                                                <button
-                        type="button"
-                        onClick={(event) => {
-                            event.stopPropagation()
-
-                            if (notification.link === "/admission/documents") {
-                                setActiveSection("documents")
-                            }
-                        }}
-                                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E3A8A] mt-3 hover:text-[#B8901F]"
-                            >
-                                View related section
-                                <ArrowRight size={13} />
-                            </button>
-                                        )}
-                                    </div>
-                                </div>
-                            </button>
-                        </div>
-                    )
                 })}
                 {isLoadingDashboard && (
     <div className="flex items-center gap-2 rounded-xl border border-[#B8901F]/20 bg-[#FBF7EC] px-4 py-3 mb-5">
@@ -1600,7 +1841,11 @@ useEffect(() => {
             <div>
                 <p className="text-xs text-black/35 mb-1">Application status</p>
                 <p className="text-sm font-medium text-green-600">
-                    Submitted — awaiting decision
+                    {data.applicationStatus === "ACCEPTED"
+    ? "Admission accepted"
+    : data.applicationStatus === "OFFERED"
+    ? "Admission offered"
+    : "Submitted — awaiting decision"}
                 </p>
             </div>
         </div>
@@ -1733,8 +1978,12 @@ useEffect(() => {
         </div>
     </div>
 )}
-{data.submitted && activeSection === "documents" && (
+{activeSection === "documents" && (
+    
     <div className="bg-white rounded-2xl border border-black/5 p-7">
+        {/* <p className="text-red-600 font-bold text-2xl">
+    DOCUMENT SECTION TEST
+</p> */}
         <div className="flex items-center justify-between mb-6">
             <div>
                 <p className="font-mono text-[10px] tracking-widest uppercase text-[#B8901F]">
@@ -1751,7 +2000,65 @@ useEffect(() => {
                 strokeWidth={1.7}
             />
         </div>
+        {selectedReplacementDocument && (
+    <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5">
+        <p className="text-sm font-semibold text-black">
+            Document replacement required
+        </p>
 
+        <p className="text-xs text-black/60 mt-2">
+            {selectedReplacementDocument.title}
+        </p>
+
+        <p className="text-sm text-black/70 mt-2">
+            {selectedReplacementDocument.message}
+        </p>
+
+        <div className="mt-4">
+            <label className="block text-xs font-medium text-black mb-2">
+                Select your replacement document
+            </label>
+
+            <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+                disabled={isReplacingDocument}
+                onChange={(event) => {
+                    const file = event.target.files?.[0]
+
+                    if (file) {
+                        void handleDocumentReplacement(file)
+                    }
+
+                    event.target.value = ""
+                }}
+                className="block w-full text-sm text-black/70 file:mr-4 file:rounded-lg file:border-0 file:bg-black file:px-4 file:py-2 file:text-xs file:font-medium file:text-white hover:file:bg-black/80 disabled:opacity-50"
+            />
+
+            <p className="text-[11px] text-black/40 mt-2">
+                Accepted formats: PDF, JPG, PNG. Maximum size: 5MB.
+            </p>
+        </div>
+
+        {isReplacingDocument && (
+            <p className="text-xs text-blue-700 mt-3">
+                Uploading replacement document...
+            </p>
+        )}
+    </div>
+)}
+
+{replacementSuccess && (
+    <div className="mb-5 rounded-lg bg-green-50 border border-green-200 p-3 text-sm text-green-700">
+        {replacementSuccess}
+    </div>
+)}
+
+{replacementError && (
+    <div className="mb-5 rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-700">
+        {replacementError}
+    </div>
+)}
         <div className="flex flex-col">
             {[
                 {

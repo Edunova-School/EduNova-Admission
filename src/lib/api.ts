@@ -243,6 +243,22 @@ export async function uploadDocument(file: File, documentType: string) {
   return apiFetch("/admission/upload", { method: "POST", body: formData })
 }
 
+export async function replaceDocument(
+  documentId: string,
+  file: File
+) {
+  const formData = new FormData()
+  formData.append("file", file)
+
+  return apiFetch(
+    `/admission/${documentId}/replace`,
+    {
+      method: "POST",
+      body: formData,
+    }
+  )
+}
+
 // ---------- Applications ----------
 export const createApplication = (programmeName: string) =>
   apiFetch("/admission/applications", {
@@ -279,4 +295,4 @@ export const getUnreadNotifications = () =>
   apiFetch("/admission/notifications/unread", { method: "GET" })
 
 export const markNotificationAsRead = (notificationId: string) =>
-  apiFetch(`/admission/notifications/${notificationId}/read`, { method: "GET" })
+  apiFetch(`/admission/notifications/${notificationId}/read`, { method: "PATCH" })

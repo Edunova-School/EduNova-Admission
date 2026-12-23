@@ -550,21 +550,6 @@ useEffect(() => {
         loadNotifications()
     }
 }, [step])
-useEffect(() => {
-    if (step !== "dashboard") return
-
-    const testNotifications = async () => {
-        try {
-            const response = await getNotifications()
-            const unread = await getUnreadNotifications()
-            
-        } catch (error) {
-            console.error("NOTIFICATION ERROR:", error)
-        }
-    }
-
-    testNotifications()
-}, [step])
     const handleCreateAccount = async () => {
     setAccountError("")
     setIsSubmitting(true)

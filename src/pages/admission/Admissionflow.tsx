@@ -267,7 +267,7 @@ const [selectedTransaction, setSelectedTransaction] =
     setIsLoadingTransactions(false)
   }
 }
-const handleViewTransaction = async (transactionId) => {
+const handleViewTransaction = async (transactionId: string) => {
   setIsLoadingTransactionDetails(true)
   setTransactionDetailsError("")
   setSelectedTransaction(null)

@@ -1,10 +1,10 @@
-    import { register, login, logout, verifyEmail, getToken, getNotifications, getUnreadNotifications, markNotificationAsRead, replaceDocument  } from "../../lib/api"
+    import { register, login, logout, verifyEmail, getToken, getNotifications, getUnreadNotifications, markNotificationAsRead, replaceDocument, getTransactions, getTransactionDetails, downloadTransactionReceipt,  } from "../../lib/api"
     import { useState, useEffect } from "react"
     import { useNavigate, useParams } from "react-router-dom"
     import {
         ChevronLeft, ChevronRight, Building2, GraduationCap, Clock, Layers, Award,
-        CheckCircle2, FileText, Eye, EyeOff, Sparkles, LogOut, KeyRound,
-        UserPlus, LogIn, UserCheck, UserPlus2, ClipboardCheck, FileCheck2, Loader2, AlertTriangle, ArrowRight, UserRound, Bell, Clock3, CircleCheck, LockKeyhole,
+        CheckCircle2, FileText, Eye, EyeOff, Sparkles, LogOut, KeyRound, X,
+        UserPlus, LogIn, UserCheck, UserPlus2, ReceiptText, ClipboardCheck, FileCheck2, Loader2, AlertTriangle, ArrowRight, UserRound, Bell, Clock3, CircleCheck, LockKeyhole, Download
     } from "lucide-react"
     import logo from "../../assets/EDUNOVA VERTICAL.webp";
     import { useApplication } from "./ApplicationContext"
@@ -181,7 +181,29 @@ type SelectedReplacementDocument = {
 const [replacementSuccess, setReplacementSuccess] = useState("")
 const [replacementError, setReplacementError] = useState("")
         const navigate = useNavigate()
-          
+const [isLoadingTransactions, setIsLoadingTransactions] = useState(false)
+const [transactionError, setTransactionError] = useState("")
+
+
+const [isLoadingTransactionDetails, setIsLoadingTransactionDetails] = useState(false)
+const [transactionDetailsError, setTransactionDetailsError] = useState("")
+
+type Transaction = {
+  id: string
+  amount_paid: number
+  fee_type: string
+  gateway_reference: string
+  invoice_id: string
+  payment_method: string
+  status: string
+  created_at: string
+  updated_at: string
+}
+
+const [transactions, setTransactions] = useState<Transaction[]>([])
+const [selectedTransaction, setSelectedTransaction] =
+  useState<Transaction | null>(null)
+
         const handleDocumentReplacement = async (file: File) => {
   if (!selectedReplacementDocument) return
 
@@ -225,6 +247,81 @@ const [replacementError, setReplacementError] = useState("")
     )
   } finally {
     setIsReplacingDocument(false)
+  }
+}
+        const loadTransactions = async () => {
+  setIsLoadingTransactions(true)
+  setTransactionError("")
+
+  try {
+    const response = await getTransactions()
+    setTransactions(response?.data ?? [])
+  } catch (error) {
+    console.error("Failed to load transactions:", error)
+    setTransactionError(
+      error instanceof Error
+        ? error.message
+        : "Unable to load transactions."
+    )
+  } finally {
+    setIsLoadingTransactions(false)
+  }
+}
+const handleViewTransaction = async (transactionId) => {
+  setIsLoadingTransactionDetails(true)
+  setTransactionDetailsError("")
+  setSelectedTransaction(null)
+
+  try {
+    const response = await getTransactionDetails(transactionId)
+
+    if (response?.success && response?.data) {
+      setSelectedTransaction(response.data)
+    } else {
+      setTransactionDetailsError(
+        response?.message || "Unable to retrieve transaction details."
+      )
+    }
+  } catch (error) {
+    console.error("Failed to retrieve transaction details:", error)
+
+    setTransactionDetailsError(
+      error instanceof Error
+        ? error.message
+        : "Unable to retrieve transaction details."
+    )
+  } finally {
+    setIsLoadingTransactionDetails(false)
+  }
+}
+const [downloadingReceiptId, setDownloadingReceiptId] = useState<string | null>(null)
+
+const handleDownloadReceipt = async (transaction: Transaction) => {
+  if (transaction.status !== "SUCCESS") return
+
+  try {
+    setDownloadingReceiptId(transaction.id)
+
+    const blob = await downloadTransactionReceipt(transaction.id)
+
+    const pdfBlob = new Blob([blob], { type: "application/pdf" })
+    const url = window.URL.createObjectURL(pdfBlob)
+
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `EduNova_Receipt_${transaction.id}.pdf`
+
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+
+    window.setTimeout(() => {
+      window.URL.revokeObjectURL(url)
+    }, 1000)
+  } catch (error) {
+    console.error("Receipt download failed:", error)
+  } finally {
+    setDownloadingReceiptId(null)
   }
 }
         const loadNotifications = async () => {
@@ -283,7 +380,7 @@ const clearPendingVerification = () => {
         const [studentIdInput, setStudentIdInput] = useState("")
         const [lookupError, setLookupError] = useState("")
         const [activeSection, setActiveSection] = useState<
-    "application" | "academic" | "documents" | "personal"
+    "application" | "academic" | "documents" | "personal" | "payments"
 >("application")
         const [form, setForm] = useState({ firstName: "", lastName: "", email: "", phone: "", password: "", confirmPassword: "" })
         const [loginForm, setLoginForm] = useState({ LogEmail: "", password: "" })
@@ -468,7 +565,31 @@ const handleLogin = async () => {
         setIsLoggingIn(false)
     }
 }
+// const handleViewTransaction = async (transactionId) => {
+//   setIsLoadingTransactionDetails(true)
+//   setTransactionDetailsError("")
+//   setSelectedTransaction(null)
 
+//   try {
+//     const response = await getTransactionDetails(transactionId)
+
+//     if (response?.success && response?.data) {
+//       setSelectedTransaction(response.data)
+//     } else {
+//       setTransactionDetailsError(
+//         response?.message || "Unable to retrieve transaction details."
+//       )
+//     }
+//   } catch (error) {
+//     setTransactionDetailsError(
+//       error instanceof Error
+//         ? error.message
+//         : "Unable to retrieve transaction details."
+//     )
+//   } finally {
+//     setIsLoadingTransactionDetails(false)
+//   }
+// }
 const handleNotificationClick = async (
     notification: Notification
 ) => {
@@ -549,6 +670,11 @@ useEffect(() => {
     if (step === "dashboard") {
         loadNotifications()
     }
+}, [step])
+useEffect(() => {
+  if (step === "dashboard") {
+    loadTransactions()
+  }
 }, [step])
     const handleCreateAccount = async () => {
     setAccountError("")
@@ -1732,6 +1858,7 @@ return (
         { icon: GraduationCap, label: "Academic information", section: "academic" as const },
         { icon: FileCheck2, label: "Documents", section: "documents" as const },
         { icon: UserRound, label: "Personal information", section: "personal" as const },
+        { icon: ReceiptText, label: "Payments & Transactions", section: "payments" as const},
     ].map(({ icon: Icon, label, section }) => (
         <button
             key={label}
@@ -2215,6 +2342,267 @@ return (
         </div>
     </div>
 )}
+
+{activeSection === "payments" && (
+    <div className="bg-white rounded-2xl border border-black/5 p-6 md:p-7">
+
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
+            <div>
+                <p className="font-mono text-[10px] tracking-widest uppercase text-[#B8901F]">
+                    Financial records
+                </p>
+                <h3 className="font-serif text-xl font-semibold text-black mt-1">
+                    Payments & Transactions
+                </h3>
+                <p className="text-sm text-black/45 mt-1">
+                    View your payment history and download receipts.
+                </p>
+            </div>
+
+            <button
+                type="button"
+                onClick={loadTransactions}
+                disabled={isLoadingTransactions}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-black/10 text-sm font-medium text-black/60 hover:bg-black/5 disabled:opacity-50"
+            >
+                <Loader2
+                    size={15}
+                    className={isLoadingTransactions ? "animate-spin" : ""}
+                />
+                Refresh
+            </button>
+        </div>
+
+        {/* Loading */}
+        {isLoadingTransactions && (
+            <div className="py-12 text-center">
+                <Loader2 size={25} className="animate-spin mx-auto text-[#B8901F]" />
+                <p className="text-sm text-black/40 mt-3">
+                    Loading your transactions...
+                </p>
+            </div>
+        )}
+
+        {/* Error */}
+        {!isLoadingTransactions && transactionError && (
+            <div className="rounded-xl border border-red-100 bg-red-50 p-5 text-center">
+                <p className="text-sm text-red-600">
+                    {transactionError}
+                </p>
+                <button
+                    type="button"
+                    onClick={loadTransactions}
+                    className="text-sm font-semibold text-red-700 mt-3 hover:underline"
+                >
+                    Try again
+                </button>
+            </div>
+        )}
+
+        {/* Empty */}
+        {!isLoadingTransactions &&
+            !transactionError &&
+            transactions.length === 0 && (
+                <div className="py-12 text-center border border-dashed border-black/10 rounded-xl">
+                    <ReceiptText
+                        size={30}
+                        className="mx-auto text-black/20"
+                    />
+                    <p className="text-sm font-medium text-black/60 mt-3">
+                        No transactions found
+                    </p>
+                    <p className="text-xs text-black/35 mt-1">
+                        Your payment records will appear here.
+                    </p>
+                </div>
+            )}
+
+        {/* Transaction list */}
+        {!isLoadingTransactions &&
+            !transactionError &&
+            transactions.length > 0 && (
+                <div className="space-y-3">
+                    {transactions.map((transaction) => (
+                        <div
+                            key={transaction.id}
+                            className="rounded-xl border border-black/5 p-4 md:p-5 hover:border-[#B8901F]/30 transition-colors"
+                        >
+                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+
+                                <div className="flex items-start gap-3 min-w-0">
+                                    <div className="w-10 h-10 shrink-0 rounded-xl bg-[#FBF7EC] flex items-center justify-center">
+                                        <ReceiptText
+                                            size={19}
+                                            className="text-[#B8901F]"
+                                        />
+                                    </div>
+
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-semibold text-black">
+                                            {transaction.fee_type.replaceAll("_", " ")}
+                                        </p>
+
+                                        <p className="text-xs text-black/40 mt-1">
+                                            {new Date(transaction.created_at).toLocaleString()}
+                                        </p>
+
+                                        <p className="text-[11px] text-black/35 mt-1 break-all">
+                                            Ref: {transaction.gateway_reference}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center justify-between md:justify-end gap-5">
+                                    <div className="md:text-right">
+                                        <p className="text-base font-semibold text-black">
+                                            ₦{Number(transaction.amount_paid).toLocaleString("en-NG")}
+                                        </p>
+
+                                        <span className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase mt-1 ${
+                                            transaction.status === "SUCCESS"
+                                                ? "text-green-700"
+                                                : "text-amber-600"
+                                        }`}>
+                                            <span className={`w-1.5 h-1.5 rounded-full ${
+                                                transaction.status === "SUCCESS"
+                                                    ? "bg-green-500"
+                                                    : "bg-amber-500"
+                                            }`} />
+                                            {transaction.status}
+                                        </span>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleViewTransaction(transaction.id)}
+                                            className="px-3 py-2 rounded-lg border border-black/10 text-xs font-medium text-black/65 hover:bg-black/5"
+                                        >
+                                            View
+                                        </button>
+
+                                        {transaction.status === "SUCCESS" && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDownloadReceipt(transaction)}
+                                                disabled={downloadingReceiptId === transaction.id}
+                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1524] text-white text-xs font-medium hover:bg-[#1E3A8A] disabled:opacity-50"
+                                            >
+                                                {downloadingReceiptId === transaction.id ? (
+                                                    <Loader2 size={13} className="animate-spin" />
+                                                ) : (
+                                                    <Download size={13} />
+                                                )}
+                                                Receipt
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+    </div>
+)}
+
+{(isLoadingTransactionDetails || selectedTransaction || transactionDetailsError) && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4 py-6">
+        <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6 md:p-7">
+
+            <div className="flex items-center justify-between mb-6">
+                <div>
+                    <p className="font-mono text-[10px] uppercase tracking-widest text-[#B8901F]">
+                        Payment record
+                    </p>
+                    <h3 className="font-serif text-xl font-semibold mt-1">
+                        Transaction details
+                    </h3>
+                </div>
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        setSelectedTransaction(null)
+                        setTransactionDetailsError("")
+                    }}
+                    className="w-9 h-9 rounded-full bg-black/5 flex items-center justify-center hover:bg-black/10"
+                >
+                    <X size={17} />
+                </button>
+            </div>
+
+            {isLoadingTransactionDetails && (
+                <div className="py-10 text-center">
+                    <Loader2 size={25} className="animate-spin mx-auto text-[#B8901F]" />
+                    <p className="text-sm text-black/40 mt-3">
+                        Retrieving transaction details...
+                    </p>
+                </div>
+            )}
+
+            {!isLoadingTransactionDetails && transactionDetailsError && (
+                <p className="text-sm text-red-600 py-5">
+                    {transactionDetailsError}
+                </p>
+            )}
+
+            {!isLoadingTransactionDetails && selectedTransaction && (
+                <>
+                    <div className="rounded-xl bg-[#FBF7EC] p-5 text-center mb-6">
+                        <p className="text-xs text-black/45">
+                            Amount paid
+                        </p>
+                        <h2 className="font-serif text-3xl font-semibold text-black mt-2">
+                            ₦{Number(selectedTransaction.amount_paid).toLocaleString("en-NG")}
+                        </h2>
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-700 mt-3">
+                            <CheckCircle2 size={14} />
+                            {selectedTransaction.status}
+                        </span>
+                    </div>
+
+                    <div className="space-y-4">
+                        {[
+                            ["Payment type", selectedTransaction.fee_type.replaceAll("_", " ")],
+                            ["Payment method", selectedTransaction.payment_method],
+                            ["Gateway reference", selectedTransaction.gateway_reference],
+                            ["Transaction ID", selectedTransaction.id],
+                            ["Invoice ID", selectedTransaction.invoice_id],
+                            ["Date paid", new Date(selectedTransaction.created_at).toLocaleString()],
+                            ["Last updated", new Date(selectedTransaction.updated_at).toLocaleString()],
+                        ].map(([label, value]) => (
+                            <div key={label} className="flex flex-col gap-1 border-b border-black/5 pb-3">
+                                <p className="text-xs text-black/40">{label}</p>
+                                <p className="text-sm font-medium text-black break-all">
+                                    {value}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
+
+                    {selectedTransaction.status === "SUCCESS" && (
+                        <button
+                            type="button"
+                            onClick={() => handleDownloadReceipt(selectedTransaction)}
+                            disabled={downloadingReceiptId === selectedTransaction.id}
+                            className="w-full mt-6 py-3 rounded-xl bg-[#0B1524] text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#1E3A8A] disabled:opacity-50"
+                        >
+                            {downloadingReceiptId === selectedTransaction.id ? (
+                                <Loader2 size={16} className="animate-spin" />
+                            ) : (
+                                <Download size={16} />
+                            )}
+                            Download receipt
+                        </button>
+                    )}
+                </>
+            )}
+        </div>
+    </div>
+)}
+
             {/* Footer bar — a real command row, not a caption */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-6 border-t border-black/10">
                 <p className="inline-flex items-center gap-2 text-xs text-black/40">

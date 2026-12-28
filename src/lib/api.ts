@@ -1,6 +1,6 @@
 const BASE_URL =
   import.meta.env.VITE_API_BASE_URL ||
-  "https://edunova-backend-stn1.onrender.com/api/v1";
+  "https://new-edunova-backend.onrender.com/api/v1";
 const TOKEN_KEY = "edunova_token"
 let sessionEnded = false
 let expiryTimer: number | undefined
@@ -287,6 +287,104 @@ export const initializeInvoicePayment = (invoiceId: string) =>
 export const verifyPayment = (reference: string) =>
   apiFetch(`/finance/transactions/${reference}/verify`, { method: "POST" })
 
+// ---------- Payment History ----------
+
+export const getTransactions = () =>
+  apiFetch("/finance/transactions", {
+    method: "GET",
+  })
+
+export const getTransactionDetails = (transactionId: string) =>
+  apiFetch(`/finance/transactions/${transactionId}`, {
+    method: "GET",
+  })
+export async function downloadTransactionReceipt(
+  transactionId: string
+): Promise<Blob> {
+  const path = `/finance/transactions/${transactionId}/receipt`
+  const controller = new AbortController()
+  let timedOut = false
+  let sessionExpired = false
+
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, REQUEST_TIMEOUT)
+
+  window.dispatchEvent(
+    new CustomEvent("edunova:request-start", {
+      detail: { key: path },
+    })
+  )
+
+  try {
+    const token = getToken()
+
+    if (!token) {
+      throw new Error("Please login to download your receipt.")
+    }
+
+    const response = await fetch(`${BASE_URL}${path}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      signal: controller.signal,
+    })
+
+    if (!response.ok) {
+      let errorData: any = null
+
+      try {
+        errorData = await response.json()
+      } catch {
+        errorData = null
+      }
+
+      if (response.status === 401) {
+        sessionExpired = true
+        handleSessionExpired()
+        throw new Error("Session expired")
+      }
+
+      throw new Error(
+        errorData?.message ||
+        errorData?.error ||
+        `Receipt download failed (${response.status})`
+      )
+    }
+
+    return await response.blob()
+  } catch (error) {
+    let message = "Unable to download receipt. Please try again."
+
+    if (timedOut) {
+      message = "Receipt download timed out. Please try again."
+    } else if (!navigator.onLine) {
+      message = "No internet connection. Please check your connection."
+    } else if (error instanceof Error) {
+      message = error.message
+    }
+
+    if (!sessionExpired) {
+      window.dispatchEvent(
+        new CustomEvent("edunova:api-error", {
+          detail: { message },
+        })
+      )
+    }
+
+    throw new Error(message)
+  } finally {
+    window.clearTimeout(timeoutId)
+
+    window.dispatchEvent(
+      new CustomEvent("edunova:request-end", {
+        detail: { key: path },
+      })
+    )
+  }
+}
 // ---------- Notifications ----------
 export const getNotifications = () =>
   apiFetch("/admission/notifications", { method: "GET" })

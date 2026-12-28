@@ -287,10 +287,6 @@ export function ApplicationProvider({
 
     if (profileResult.status === "fulfilled") {
       const profileResponse = profileResult.value
-      console.log(
-  "APPLICANT PROFILE RESPONSE:",
-  profileResponse.data
-)
       const profile = profileResponse?.data?.profile
       const application = profileResponse?.data?.application
 

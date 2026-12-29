@@ -165,6 +165,13 @@ type SelectedReplacementDocument = {
         year: "numeric",
     })
 }
+type DashboardSection =
+    | "overview"
+    | "application"
+    | "academic"
+    | "documents"
+    | "personal"
+    | "payments"
     export default function AdmissionFlow() {
         const { track: trackParam } = useParams<{ track: string }>()
         const track = (trackParam ?? "undergraduate") as Track
@@ -390,13 +397,6 @@ const clearPendingVerification = () => {
         const [showPassword, setShowPassword] = useState(false)
         const [studentIdInput, setStudentIdInput] = useState("")
         const [lookupError, setLookupError] = useState("")
-        type DashboardSection =
-    | "overview"
-    | "application"
-    | "academic"
-    | "documents"
-    | "personal"
-    | "payments"
 
 const [activeSection, setActiveSection] =
     useState<DashboardSection>("overview")
@@ -432,17 +432,6 @@ useEffect(() => {
     const verificationCompleted = sessionStorage.getItem(
         "edunova_email_verified"
     )
-    const sections: {
-    label: string
-    section: DashboardSection
-    icon: React.ElementType
-}[] = [
-    { label: "Application", section: "application", icon: ClipboardCheck },
-    { label: "Academic Information", section: "academic", icon: GraduationCap },
-    { label: "Documents", section: "documents", icon: FileCheck2 },
-    { label: "Personal Information", section: "personal", icon: UserRound },
-    { label: "Payments & Transactions", section: "payments", icon: ReceiptText },
-]
     // Restore the OTP screen if registration is pending.
     if (pendingVerification === "true" && pendingEmail) {
         setForm((prev) => ({
@@ -550,7 +539,37 @@ useEffect(() => {
             prefillFromEduNovaRecord(studentIdInput.trim())
             setStep("created")
         }
+const handleResendOtp = async () => {
+    const email = form.email.trim().toLowerCase()
 
+    if (!email || isResendingOtp || resendOtpCooldown > 0) {
+        return
+    }
+
+    setIsResendingOtp(true)
+    setResendOtpError("")
+    setResendOtpSuccess("")
+
+    try {
+        await resendOtp(email)
+
+        setOtp("")
+        setVerifyError("")
+        setResendOtpSuccess(
+            "A new verification code has been sent to your email."
+        )
+        setResendOtpCooldown(60)
+
+    } catch (err) {
+        setResendOtpError(
+            err instanceof Error
+                ? err.message
+                : "Unable to resend verification code. Please try again."
+        )
+    } finally {
+        setIsResendingOtp(false)
+    }
+}
 const handleLogin = async () => {
     if (!loginForm.LogEmail.trim() || !loginForm.password.trim()) {
         setLoginError(
@@ -904,7 +923,36 @@ useEffect(() => {
                     {verifyError}
                 </p>
             )}
+            {resendOtpError && (
+    <p className="text-xs text-red-500 mb-3">
+        {resendOtpError}
+    </p>
+)}
 
+{resendOtpSuccess && (
+    <p className="text-xs text-green-600 mb-3">
+        {resendOtpSuccess}
+    </p>
+)}
+
+<div className="flex items-center justify-center gap-1.5 text-sm mb-5">
+    <span className="text-black/45">
+        Didn't receive the code?
+    </span>
+
+    <button
+        type="button"
+        onClick={handleResendOtp}
+        disabled={isResendingOtp || resendOtpCooldown > 0}
+        className="font-semibold text-[#1E3A8A] hover:text-[#B8901F] disabled:opacity-40 disabled:cursor-not-allowed"
+    >
+        {isResendingOtp
+            ? "Sending..."
+            : resendOtpCooldown > 0
+            ? `Resend in ${resendOtpCooldown}s`
+            : "Resend OTP"}
+    </button>
+</div>
             <button
                 onClick={handleVerifyContinue}
                 disabled={otp.length !== 6 || isSubmitting}
@@ -1938,54 +1986,6 @@ return (
 
                 </div>
             </div>
-    {[
-        { icon: ClipboardCheck, label: "Application", section: "application" as const },
-        { icon: GraduationCap, label: "Academic information", section: "academic" as const },
-        { icon: FileCheck2, label: "Documents", section: "documents" as const },
-        { icon: UserRound, label: "Personal information", section: "personal" as const },
-        { icon: ReceiptText, label: "Payments & Transactions", section: "payments" as const},
-    ].map(({ icon: Icon, label, section }) => (
-        <button
-            key={label}
-            onClick={() => setActiveSection(section)}
-            className={`group flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl bg-white border transition-colors duration-200 ${
-                activeSection === section
-                    ? "border-[#B8901F]/40 bg-[#FBF7EC]"
-                    : "border-black/[0.06] hover:border-[#B8901F]/40 hover:bg-[#FBF7EC]"
-            }`}
-        >
-            <span className="flex items-center gap-3">
-                <span className={`flex items-center justify-center w-8 h-8 rounded-lg transition-colors ${
-                    activeSection === section
-                        ? "bg-[#B8901F]/10"
-                        : "bg-black/[0.03] group-hover:bg-[#B8901F]/10"
-                }`}>
-                    <Icon
-                        size={15}
-                        strokeWidth={1.6}
-                        className={`transition-colors ${
-                            activeSection === section
-                                ? "text-[#B8901F]"
-                                : "text-black/45 group-hover:text-[#B8901F]"
-                        }`}
-                    />
-                </span>
-
-                <span className="text-sm font-medium text-black">
-                    {label}
-                </span>
-            </span>
-
-            <ChevronRight
-                size={14}
-                className={`transition-all ${
-                    activeSection === section
-                        ? "text-[#B8901F]"
-                        : "text-black/20 group-hover:text-[#B8901F] group-hover:translate-x-0.5"
-                }`}
-            />
-        </button>
-    ))}
     </div>
 )}
 {/* Section heading */}

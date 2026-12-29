@@ -394,3 +394,9 @@ export const getUnreadNotifications = () =>
 
 export const markNotificationAsRead = (notificationId: string) =>
   apiFetch(`/admission/notifications/${notificationId}/read`, { method: "PATCH" })
+export const resendOtp = (email: string) =>
+    apiFetch("/auth/resend-otp", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+        auth: false,
+    })

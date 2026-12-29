@@ -1,4 +1,4 @@
-    import { register, login, logout, verifyEmail, getToken, getNotifications, getUnreadNotifications, markNotificationAsRead, replaceDocument, getTransactions, getTransactionDetails, downloadTransactionReceipt,  } from "../../lib/api"
+    import { register, login, logout, verifyEmail, getToken, resendOtp, getNotifications, getUnreadNotifications, markNotificationAsRead, replaceDocument, getTransactions, getTransactionDetails, downloadTransactionReceipt,  } from "../../lib/api"
     import { useState, useEffect } from "react"
     import { useNavigate, useParams } from "react-router-dom"
     import {
@@ -183,7 +183,10 @@ const [replacementError, setReplacementError] = useState("")
         const navigate = useNavigate()
 const [isLoadingTransactions, setIsLoadingTransactions] = useState(false)
 const [transactionError, setTransactionError] = useState("")
-
+const [isResendingOtp, setIsResendingOtp] = useState(false)
+const [resendOtpError, setResendOtpError] = useState("")
+const [resendOtpSuccess, setResendOtpSuccess] = useState("")
+const [resendOtpCooldown, setResendOtpCooldown] = useState(0)
 
 const [isLoadingTransactionDetails, setIsLoadingTransactionDetails] = useState(false)
 const [transactionDetailsError, setTransactionDetailsError] = useState("")
@@ -199,7 +202,15 @@ type Transaction = {
   created_at: string
   updated_at: string
 }
+useEffect(() => {
+    if (resendOtpCooldown <= 0) return
 
+    const timer = setTimeout(() => {
+        setResendOtpCooldown((prev) => Math.max(0, prev - 1))
+    }, 1000)
+
+    return () => clearTimeout(timer)
+}, [resendOtpCooldown])
 const [transactions, setTransactions] = useState<Transaction[]>([])
 const [selectedTransaction, setSelectedTransaction] =
   useState<Transaction | null>(null)
@@ -266,6 +277,30 @@ const [selectedTransaction, setSelectedTransaction] =
   } finally {
     setIsLoadingTransactions(false)
   }
+}
+const handleResendOtp = async () => {
+    if (!form.email || isResendingOtp || resendOtpCooldown > 0) return
+
+    setIsResendingOtp(true)
+    setResendOtpError("")
+    setResendOtpSuccess("")
+
+    try {
+        await resendOtp(form.email)
+
+        setResendOtpSuccess("A new verification code has been sent to your email.")
+        setOtp("")
+        setResendOtpCooldown(60)
+        setVerifyError("")
+    } catch (err) {
+        setResendOtpError(
+            err instanceof Error
+                ? err.message
+                : "Unable to resend OTP. Please try again."
+        )
+    } finally {
+        setIsResendingOtp(false)
+    }
 }
 const handleViewTransaction = async (transactionId: string) => {
   setIsLoadingTransactionDetails(true)
@@ -379,9 +414,16 @@ const clearPendingVerification = () => {
         const [showPassword, setShowPassword] = useState(false)
         const [studentIdInput, setStudentIdInput] = useState("")
         const [lookupError, setLookupError] = useState("")
-        const [activeSection, setActiveSection] = useState<
-    "application" | "academic" | "documents" | "personal" | "payments"
->("application")
+        type DashboardSection =
+    | "overview"
+    | "application"
+    | "academic"
+    | "documents"
+    | "personal"
+    | "payments"
+
+const [activeSection, setActiveSection] =
+    useState<DashboardSection>("overview")
         const [form, setForm] = useState({ firstName: "", lastName: "", email: "", phone: "", password: "", confirmPassword: "" })
         const [loginForm, setLoginForm] = useState({ LogEmail: "", password: "" })
         const [loginError, setLoginError] = useState("")
@@ -845,53 +887,91 @@ useEffect(() => {
                                 {step === "requirements" && programme?.title}
                                 {step === "applicantType" && "Tell us about your background"}
                                 {step === "eduNovaLookup" && "Welcome back, EduNova graduate"}
-                                {step === "verify" && (
-        <div className="bg-white rounded-3xl border border-black/5 p-10 text-center">
-            <div className="w-16 h-16 rounded-full bg-[#1E3A8A]/10 flex items-center justify-center mx-auto mb-5">
-                <KeyRound size={26} strokeWidth={1.75} className="text-[#1E3A8A]" />
-            </div>
+                                
+{step === "verify" && (
+    <div className="bg-white rounded-3xl border border-black/5 p-10 text-center">
+        <div className="w-16 h-16 rounded-full bg-[#1E3A8A]/10 flex items-center justify-center mx-auto mb-5">
+            <KeyRound size={26} strokeWidth={1.75} className="text-[#1E3A8A]" />
+        </div>
 
-            <h2 className="font-serif text-2xl font-semibold text-black mb-2">
-                Verify Your Email
-            </h2>
+        <h2 className="font-serif text-2xl font-semibold text-black mb-2">
+            Verify Your Email
+        </h2>
 
-            <p className="text-sm text-black/55 mb-6 max-w-sm mx-auto">
-                We've sent a verification code to{" "}
-                <span className="font-medium text-black">{form.email}</span>.
-                Enter the OTP below to verify your account.
+        <p className="text-sm text-black/55 mb-6 max-w-sm mx-auto">
+            We've sent a verification code to{" "}
+            <span className="font-medium text-black">{form.email}</span>.
+            Enter the OTP below to verify your account.
+        </p>
+
+        <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={otp}
+            onChange={(e) => {
+                setOtp(e.target.value.replace(/\D/g, ""))
+                setVerifyError("")
+            }}
+            placeholder="Enter 6-digit OTP"
+            className="w-full border border-black/15 rounded-xl px-4 py-3 text-center text-lg text-black placeholder:text-black/30 tracking-[0.4em] focus:outline-none focus:border-[#1E3A8A] mb-4"
+        />
+
+        {verifyError && (
+            <p className="text-xs text-red-500 mb-3">
+                {verifyError}
+            </p>
+        )}
+
+        <button
+            onClick={handleVerifyContinue}
+            disabled={otp.length !== 6 || isSubmitting || isResendingOtp}
+            className="w-full bg-[#14263F] text-white text-sm font-semibold px-8 py-3.5 rounded-xl hover:-translate-y-0.5 hover:shadow-md transition-all duration-300 disabled:opacity-40"
+        >
+            {isSubmitting
+                ? emailVerified
+                    ? "Logging in..."
+                    : "Verifying..."
+                : emailVerified
+                    ? "Continue"
+                    : "Verify Email"}
+        </button>
+
+        {/* Resend OTP */}
+        <div className="mt-6 pt-5 border-t border-black/5">
+            <p className="text-sm text-black/50 mb-3">
+                Didn't receive the code?
             </p>
 
-            <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                placeholder="Enter 6-digit OTP"
-                className="w-full border border-black/15 rounded-xl px-4 py-3 text-center text-lg text-black placeholder:text-black/30 tracking-[0.4em] focus:outline-none focus:border-[#1E3A8A] mb-4"
-            />
+            <button
+                type="button"
+                onClick={handleResendOtp}
+                disabled={isResendingOtp || resendOtpCooldown > 0 || isSubmitting}
+                className="text-sm font-semibold text-[#1E3A8A] hover:text-[#B8901F] disabled:text-black/30 disabled:cursor-not-allowed transition-colors"
+            >
+                {isResendingOtp
+                    ? "Sending new code..."
+                    : resendOtpCooldown > 0
+                        ? `Resend code in ${resendOtpCooldown}s`
+                        : "Resend verification code"}
+            </button>
 
-            {verifyError && (
-                <p className="text-xs text-red-500 mb-3">
-                    {verifyError}
+            {resendOtpSuccess && (
+                <p className="text-xs text-green-600 mt-3">
+                    {resendOtpSuccess}
                 </p>
             )}
 
-            <button
-                onClick={handleVerifyContinue}
-                disabled={otp.length !== 6 || isSubmitting}
-                className="w-full bg-[#14263F] text-white text-sm font-semibold px-8 py-3.5 rounded-xl hover:-translate-y-0.5 hover:shadow-md transition-all duration-300 disabled:opacity-40"
-            >
-                {isSubmitting
-    ? emailVerified
-        ? "Logging in..."
-        : "Verifying..."
-    : emailVerified
-        ? "Continue"
-        : "Verify Email"}
-            </button>
+            {resendOtpError && (
+                <p className="text-xs text-red-500 mt-3">
+                    {resendOtpError}
+                </p>
+            )}
         </div>
-    )}
+    </div>
+)}
+
                                 {(step === "account" || step === "created") && "Create Your Application Account"}
                             </div>
                         </div>
@@ -1263,7 +1343,7 @@ useEffect(() => {
                         </div>
                     )}
                     {step === "dashboard" && (
-                            <div className="w-full mx-auto flex flex-col gap-10 pt-6 pb-14 bg-[#F6F6F2]">
+                            <div className="w-full max-w-[1600px] mx-auto flex flex-col gap-7 px-4 sm:px-6 lg:px-10 pt-6 md:pt-8 pb-14 bg-[#F6F6F2] min-h-screen">
 
                                 {/* Header */}
                                 <div className="flex items-start justify-between gap-6">
@@ -1334,7 +1414,45 @@ useEffect(() => {
                             </div>
                         </div>
                         )}
-
+                        {/* Dashboard navigation */}
+                        <div className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-10 px-4 sm:px-6 lg:px-10 py-3 bg-[#F6F6F2]/95 backdrop-blur-md border-y border-black/[0.06]">
+                            <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide">
+                                {[
+                                    { section: "overview" as const, label: "Overview", icon: Sparkles },
+                                    { section: "application" as const, label: "Application", icon: ClipboardCheck },
+                                    { section: "academic" as const, label: "Academic", icon: GraduationCap },
+                                    { section: "documents" as const, label: "Documents", icon: FileCheck2 },
+                                    { section: "personal" as const, label: "Personal", icon: UserRound },
+                                    { section: "payments" as const, label: "Payments", icon: ReceiptText },
+                                ].map(({ section, label, icon: Icon }) => (
+                                    <button
+                                        key={section}
+                                        type="button"
+                                        onClick={() => setActiveSection(section)}
+                                        aria-current={activeSection === section ? "page" : undefined}
+                                        className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+                                            activeSection === section
+                                                ? "bg-[#0B1524] text-white shadow-sm"
+                                                : "text-black/55 hover:bg-white hover:text-[#1E3A8A]"
+                                        }`}
+                                    >
+                                        <Icon size={16} strokeWidth={1.8} />
+                                        {label}
+                                        {section === "payments" && transactions.length > 0 && (
+                                            <span className={`text-[10px] rounded-full px-1.5 py-0.5 ${
+                                                activeSection === section
+                                                    ? "bg-white/15 text-white"
+                                                    : "bg-black/5 text-black/45"
+                                            }`}>
+                                                {transactions.length}
+                                            </span>
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        {activeSection === "overview" && (
+                            <div className="flex flex-col gap-8">
                         {/* Hero status panel */}
                         <div className="rounded-[28px] overflow-hidden relative bg-gradient-to-br from-[#0B1524] via-[#14263F] to-[#1E3A8A]">
 
@@ -1400,6 +1518,7 @@ useEffect(() => {
                                 </div>
                             </div>
                         </div>
+
                         {/* Acceptance Fee — visible only to applicants offered admission */}
                             
 {/* Admission status and acceptance fee actions */}
@@ -1448,12 +1567,31 @@ useEffect(() => {
                 <ArrowRight size={16} />
             </button>
         )}
+
+        {data.applicationStatus === "ACCEPTED" && (
+            <div className="flex flex-col gap-3 sm:items-end shrink-0">
+                <p className="text-xs text-black/50 leading-relaxed sm:text-right max-w-xs">
+                    You can now access your student portal. Log in using the email
+                    address and password you used when registering your admission account.
+                </p>
+
+                <a
+                    href="https://edu-nova-portal-b77l.vercel.app/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#0B1524] text-white text-sm font-semibold hover:bg-[#1E3A8A] transition-colors"
+                >
+                    Proceed to Student Portal
+                    <ArrowRight size={16} />
+                </a>
+            </div>
+        )}
     </div>
 )}
 
                         {/* Quick nav strip — real tap targets, not bare links */}
                         {/* Application sections */}
-                        <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_0.85fr] gap-10">
+                        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)] gap-6 xl:gap-8 items-start">
 
                             {/* Timeline */}
                             <div>
@@ -1852,7 +1990,6 @@ return (
 
                 </div>
             </div>
-<div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-4">
     {[
         { icon: ClipboardCheck, label: "Application", section: "application" as const },
         { icon: GraduationCap, label: "Academic information", section: "academic" as const },
@@ -1901,7 +2038,47 @@ return (
             />
         </button>
     ))}
-</div>
+    </div>
+)}
+{/* Section heading */}
+{activeSection !== "overview" && (
+    <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 pt-2 pb-1">
+        <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#B8901F]">
+                Applicant portal
+            </p>
+
+            <h2 className="font-serif text-2xl md:text-3xl font-semibold text-black mt-2">
+                {{
+                    application: "Application information",
+                    academic: "Academic information",
+                    documents: "Application documents",
+                    personal: "Personal information",
+                    payments: "Payments & transactions",
+                }[activeSection]}
+            </h2>
+
+            <p className="text-sm text-black/45 mt-2">
+                {{
+                    application: "Review your programme selection and admission application status.",
+                    academic: "Review the academic information submitted with your application.",
+                    documents: "View your uploaded documents and replace documents when requested.",
+                    personal: "Review the personal details associated with your application.",
+                    payments: "Keep track of your payments and download successful transaction receipts.",
+                }[activeSection]}
+            </p>
+        </div>
+
+        <button
+            type="button"
+            onClick={() => setActiveSection("overview")}
+            className="inline-flex items-center gap-2 text-sm font-medium text-[#1E3A8A] hover:text-[#B8901F] transition-colors w-fit"
+        >
+            <ChevronLeft size={16} />
+            Back to overview
+        </button>
+    </div>
+)}
 {data.submitted && activeSection === "application" && (
     <div className="bg-white rounded-2xl border border-black/5 p-7">
         <div className="flex items-center justify-between mb-6">
@@ -2342,7 +2519,38 @@ return (
         </div>
     </div>
 )}
+{!data.submitted &&
+    ["application", "academic", "personal"].includes(activeSection) && (
+        <div className="bg-white rounded-2xl border border-black/5 p-8 md:p-12 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-[#FBF7EC] flex items-center justify-center mx-auto">
+                <LockKeyhole size={22} className="text-[#B8901F]" />
+            </div>
 
+            <h3 className="font-serif text-xl font-semibold text-black mt-5">
+                Information available after submission
+            </h3>
+
+            <p className="text-sm text-black/45 leading-relaxed max-w-md mx-auto mt-2">
+                Complete and submit your application to access the submitted
+                {activeSection === "academic"
+                    ? " academic information."
+                    : activeSection === "personal"
+                    ? " personal information."
+                    : " application record."}
+            </p>
+
+            <button
+                type="button"
+                onClick={() =>
+                    navigate(`/admission/apply/${track}/${getNextApplicationStep()}`)
+                }
+                className="inline-flex items-center gap-2 mt-6 px-5 py-3 rounded-xl bg-[#0B1524] text-white text-sm font-semibold hover:bg-[#1E3A8A] transition-colors"
+            >
+                Continue application
+                <ArrowRight size={16} />
+            </button>
+        </div>
+    )}
 {activeSection === "payments" && (
     <div className="bg-white rounded-2xl border border-black/5 p-6 md:p-7">
 

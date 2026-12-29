@@ -278,30 +278,6 @@ const [selectedTransaction, setSelectedTransaction] =
     setIsLoadingTransactions(false)
   }
 }
-const handleResendOtp = async () => {
-    if (!form.email || isResendingOtp || resendOtpCooldown > 0) return
-
-    setIsResendingOtp(true)
-    setResendOtpError("")
-    setResendOtpSuccess("")
-
-    try {
-        await resendOtp(form.email)
-
-        setResendOtpSuccess("A new verification code has been sent to your email.")
-        setOtp("")
-        setResendOtpCooldown(60)
-        setVerifyError("")
-    } catch (err) {
-        setResendOtpError(
-            err instanceof Error
-                ? err.message
-                : "Unable to resend OTP. Please try again."
-        )
-    } finally {
-        setIsResendingOtp(false)
-    }
-}
 const handleViewTransaction = async (transactionId: string) => {
   setIsLoadingTransactionDetails(true)
   setTransactionDetailsError("")
@@ -456,7 +432,17 @@ useEffect(() => {
     const verificationCompleted = sessionStorage.getItem(
         "edunova_email_verified"
     )
-    
+    const sections: {
+    label: string
+    section: DashboardSection
+    icon: React.ElementType
+}[] = [
+    { label: "Application", section: "application", icon: ClipboardCheck },
+    { label: "Academic Information", section: "academic", icon: GraduationCap },
+    { label: "Documents", section: "documents", icon: FileCheck2 },
+    { label: "Personal Information", section: "personal", icon: UserRound },
+    { label: "Payments & Transactions", section: "payments", icon: ReceiptText },
+]
     // Restore the OTP screen if registration is pending.
     if (pendingVerification === "true" && pendingEmail) {
         setForm((prev) => ({
@@ -887,91 +873,53 @@ useEffect(() => {
                                 {step === "requirements" && programme?.title}
                                 {step === "applicantType" && "Tell us about your background"}
                                 {step === "eduNovaLookup" && "Welcome back, EduNova graduate"}
-                                
-{step === "verify" && (
-    <div className="bg-white rounded-3xl border border-black/5 p-10 text-center">
-        <div className="w-16 h-16 rounded-full bg-[#1E3A8A]/10 flex items-center justify-center mx-auto mb-5">
-            <KeyRound size={26} strokeWidth={1.75} className="text-[#1E3A8A]" />
-        </div>
+                                {step === "verify" && (
+        <div className="bg-white rounded-3xl border border-black/5 p-10 text-center">
+            <div className="w-16 h-16 rounded-full bg-[#1E3A8A]/10 flex items-center justify-center mx-auto mb-5">
+                <KeyRound size={26} strokeWidth={1.75} className="text-[#1E3A8A]" />
+            </div>
 
-        <h2 className="font-serif text-2xl font-semibold text-black mb-2">
-            Verify Your Email
-        </h2>
+            <h2 className="font-serif text-2xl font-semibold text-black mb-2">
+                Verify Your Email
+            </h2>
 
-        <p className="text-sm text-black/55 mb-6 max-w-sm mx-auto">
-            We've sent a verification code to{" "}
-            <span className="font-medium text-black">{form.email}</span>.
-            Enter the OTP below to verify your account.
-        </p>
-
-        <input
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={otp}
-            onChange={(e) => {
-                setOtp(e.target.value.replace(/\D/g, ""))
-                setVerifyError("")
-            }}
-            placeholder="Enter 6-digit OTP"
-            className="w-full border border-black/15 rounded-xl px-4 py-3 text-center text-lg text-black placeholder:text-black/30 tracking-[0.4em] focus:outline-none focus:border-[#1E3A8A] mb-4"
-        />
-
-        {verifyError && (
-            <p className="text-xs text-red-500 mb-3">
-                {verifyError}
+            <p className="text-sm text-black/55 mb-6 max-w-sm mx-auto">
+                We've sent a verification code to{" "}
+                <span className="font-medium text-black">{form.email}</span>.
+                Enter the OTP below to verify your account.
             </p>
-        )}
 
-        <button
-            onClick={handleVerifyContinue}
-            disabled={otp.length !== 6 || isSubmitting || isResendingOtp}
-            className="w-full bg-[#14263F] text-white text-sm font-semibold px-8 py-3.5 rounded-xl hover:-translate-y-0.5 hover:shadow-md transition-all duration-300 disabled:opacity-40"
-        >
-            {isSubmitting
-                ? emailVerified
-                    ? "Logging in..."
-                    : "Verifying..."
-                : emailVerified
-                    ? "Continue"
-                    : "Verify Email"}
-        </button>
+            <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                placeholder="Enter 6-digit OTP"
+                className="w-full border border-black/15 rounded-xl px-4 py-3 text-center text-lg text-black placeholder:text-black/30 tracking-[0.4em] focus:outline-none focus:border-[#1E3A8A] mb-4"
+            />
 
-        {/* Resend OTP */}
-        <div className="mt-6 pt-5 border-t border-black/5">
-            <p className="text-sm text-black/50 mb-3">
-                Didn't receive the code?
-            </p>
+            {verifyError && (
+                <p className="text-xs text-red-500 mb-3">
+                    {verifyError}
+                </p>
+            )}
 
             <button
-                type="button"
-                onClick={handleResendOtp}
-                disabled={isResendingOtp || resendOtpCooldown > 0 || isSubmitting}
-                className="text-sm font-semibold text-[#1E3A8A] hover:text-[#B8901F] disabled:text-black/30 disabled:cursor-not-allowed transition-colors"
+                onClick={handleVerifyContinue}
+                disabled={otp.length !== 6 || isSubmitting}
+                className="w-full bg-[#14263F] text-white text-sm font-semibold px-8 py-3.5 rounded-xl hover:-translate-y-0.5 hover:shadow-md transition-all duration-300 disabled:opacity-40"
             >
-                {isResendingOtp
-                    ? "Sending new code..."
-                    : resendOtpCooldown > 0
-                        ? `Resend code in ${resendOtpCooldown}s`
-                        : "Resend verification code"}
+                {isSubmitting
+    ? emailVerified
+        ? "Logging in..."
+        : "Verifying..."
+    : emailVerified
+        ? "Continue"
+        : "Verify Email"}
             </button>
-
-            {resendOtpSuccess && (
-                <p className="text-xs text-green-600 mt-3">
-                    {resendOtpSuccess}
-                </p>
-            )}
-
-            {resendOtpError && (
-                <p className="text-xs text-red-500 mt-3">
-                    {resendOtpError}
-                </p>
-            )}
         </div>
-    </div>
-)}
-
+    )}
                                 {(step === "account" || step === "created") && "Create Your Application Account"}
                             </div>
                         </div>
